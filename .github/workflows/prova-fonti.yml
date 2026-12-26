@@ -7,25 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: |
-          t(){ C=$(curl -sL -m 20 -A 'AnalisiMov/1.0 (+https://github.com/NickMae/AnalisiMov)' -o /tmp/o -w '%{http_code}' "$2" || true); echo "ESITO $1 | $C | $(wc -c </tmp/o) | $2"; if [ "$1" = robots ]; then grep -A40 -i 'user-agent: \*' /tmp/o | head -25 | sed 's/^/ROB /'; else grep -oiE 'href="[^"]*(news-release|press-release|/20[0-9]{2}-)[^"]*"[^<]{0,200}' /tmp/o | awk '!s[$0]++' | head -6 | sed 's/^/LINK /'; fi; }
-          t 'ABT' 'https://www.prnewswire.com/news/abbott/'
-          t 'ABT' 'https://abbott.mediaroom.com/press-releases'
-          t 'ABT' 'https://abbott.mediaroom.com/'
-          t 'ABT' 'https://www.abbott.com/corpnewsroom.html'
-          t 'SNY' 'https://www.sanofi.com/en/media-room/press-releases'
-          t 'SNY' 'https://www.sanofi.com/en/media-room'
-          t 'SNY' 'https://www.news.sanofi.us/press-releases'
-          t 'SNY' 'https://www.news.sanofi.us/press-releases?pagetemplate=rss'
-          t 'SNY' 'https://www.prnewswire.com/news/sanofi/'
-          t 'QBTS' 'https://www.dwavequantum.com/company/newsroom/press-releases/'
-          t 'QBTS' 'https://www.dwavequantum.com/company/newsroom/'
-          t 'QBTS' 'https://www.prnewswire.com/news/d--wave-quantum-inc./'
-          t 'QBTS' 'https://www.dwavequantum.com/sitemap.xml'
-          t 'RGTI' 'https://www.rigetti.com/newsroom'
-          t 'LLY' 'https://www.prnewswire.com/news/eli-lilly-and-company/'
-          t 'robots' 'https://www.prnewswire.com/robots.txt'
-          t 'robots' 'https://www.sanofi.com/robots.txt'
-          t 'robots' 'https://www.dwavequantum.com/robots.txt'
-          t 'robots' 'https://abbott.mediaroom.com/robots.txt'
-          t 'robots' 'https://www.news.sanofi.us/robots.txt'
+      - name: prova
+        run: |
+          g(){ curl -sL -m 20 -A 'AnalisiMov/1.0 (+https://github.com/NickMae/AnalisiMov)' "$1"; }
+          g https://www.dwavequantum.com/company/newsroom/ > d; grep -oE 'href="[^"]*"' d | grep -iE 'news|press|release' | sort | uniq -c | head -30 | sed 's/^/DW /'
+          grep -oE '.{300}(December|November) [0-9]+, 2026.{300}' d | head -2 | sed 's/^/DT /'
+          g https://www.dwavequantum.com/sitemap.xml | tr '\n' ' ' | grep -oE '<url>.{0,400}</url>' | grep -iE 'newsroom|press' | head -5 | sed 's/^/DS /'
+          g https://www.sanofi.com/en/media-room/press-releases > s; tr '\n' ' ' < s | grep -oE 'id="prlist-[^"]*-heading"[^>]*>.{0,260}' | head -3 | sed 's/^/SN /'
+          tr '\n' ' ' < s | grep -oE '.{300}/en/media-room/press-releases/2026/2026-12-18[^"]*".{100}' | head -1 | sed 's/^/SL /'
+          g https://www.prnewswire.com/news/eli-lilly-and-company/ > p; tr '\n' ' ' < p | grep -oE '.{250}href="/news-releases/[a-z0-9-]+-[0-9]{9}\.html".{350}' | head -2 | sed 's/^/PR /'
+          g https://www.prnewswire.com/news/abbott/ > a; tr '\n' ' ' < a | grep -oE 'href="/news-releases/[a-z0-9-]+-[0-9]{9}\.html"' | head -4 | sed 's/^/PA /'
