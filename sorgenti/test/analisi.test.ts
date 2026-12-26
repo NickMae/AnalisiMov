@@ -9,7 +9,7 @@ import { ProvaDB } from '../src/core/db';
 import { dietz, linked, positions, xirr, type Op } from '../src/core/engine';
 import { movementsCsv } from '../src/core/export';
 import { accountHistory, combine, finecoHistory } from '../src/core/history';
-import { parseIntesa } from '../src/core/intesa';
+import { isCard, parseIntesa } from '../src/core/intesa';
 import { finecoTogether } from '../src/core/history';
 import { byClass, effective, monthlyFor, project, rebalance, rowsOf, suggest } from '../src/core/invest';
 import { reconcile } from '../src/core/reconcile';
@@ -78,6 +78,7 @@ describe('piu conti Fineco e fondo pensione', () => {
   });
   it('lo storico parte da quando tutti i conti sono noti', () => { const p = (d: string, v: number, pension = 0) => ({ d, v, titles: null, pension }); expect(finecoTogether([[p('2026-01-01', 10, 3), p('2026-03-01', 20, 4)], [p('2026-02-01', 5)]])).toEqual([p('2026-02-01', 15, 3), p('2026-03-01', 25, 4)]); });
 });
+it('le carte ricaricabili restano fuori, i pagamenti dal conto restano dentro', () => { const p = movs('carte.xlsx'); expect([p.movements.length, p.declared]).toEqual([8, 8]); const k = p.movements.filter((m) => !isCard(m)); expect(k.length).toBe(6); expect(k.some((m) => /Carta n\./.test(m.details))).toBe(true); });
 describe('analisi delle spese', () => {
   const l = items(); const rec = recurring(l, ASOF); const r = (s: string) => rec.find((x) => x.shop === s);
   it('riconosce cadenza, importo fisso e rincaro', () => {

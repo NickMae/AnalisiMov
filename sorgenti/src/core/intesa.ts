@@ -48,3 +48,8 @@ export function parseIntesa(rows: RawRow[], imp: Pick<ImportRec, 'id' | 'sha256'
   }
   return out;
 }
+/**
+ * Le carte ricaricabili non si seguono: conta la ricarica che esce dal conto, non le spese fatte poi con la carta.
+ * I pagamenti con la carta di debito sono gia' righe del conto e restano.
+ */
+export const isCard = (m: Pick<Movement, 'account'>) => /^carta\b/i.test(m.account);

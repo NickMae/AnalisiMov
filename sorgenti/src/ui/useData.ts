@@ -5,11 +5,11 @@ import type { Decision, Goal, ImportRec, ProvaDB, Snapshot } from '../core/db';
 import { positions, type Op, type Position } from '../core/engine';
 import { accountHistory, combine, finecoHistory, finecoTogether, type FinPoint, type Point, type Statement } from '../core/history';
 import { rowsOf, type Instrument, type Row } from '../core/invest';
-import { parseIntesa, type Movement } from '../core/intesa';
+import { isCard, parseIntesa, type Movement } from '../core/intesa';
 import { reconcile, type Outcome } from '../core/reconcile';
 import { accounts, covered, FINECO, isFineco, latest, order, portfolioAll, withFineco, type AccountLine, type Fineco, type Period } from '../core/wealth';
 
-export interface ImportInfo extends ImportRec { period: Period; read: number; problems: number; failed: boolean }
+export interface ImportInfo extends ImportRec { period: Period; read: number; cards: number; problems: number; failed: boolean }
 export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
   cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>; forecast: Forecast | null;
@@ -27,9 +27,9 @@ export async function load(db: ProvaDB): Promise<Data> {
   const info = imports.map((i): ImportInfo => {
     try {
       const p = parseIntesa(byImport.get(i.id) ?? [], i);
-      for (const m of p.movements) all.push(m);
-      return { ...i, period: { from: p.from, to: p.to }, read: p.movements.length, problems: p.problems.length, failed: false };
-    } catch { return { ...i, period: { from: null, to: null }, read: 0, problems: 0, failed: true }; }
+      const kept = p.movements.filter((m) => !isCard(m)); for (const m of kept) all.push(m);
+      return { ...i, period: { from: p.from, to: p.to }, read: kept.length, cards: p.movements.length - kept.length, problems: p.problems.length, failed: false };
+    } catch { return { ...i, period: { from: null, to: null }, read: 0, cards: 0, problems: 0, failed: true }; }
   });
   const periods = info.map((i) => i.period); const covers = (a: string, b: string) => covered(a, b, periods);
   const outcome = reconcile(all, decisions);

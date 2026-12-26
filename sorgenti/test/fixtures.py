@@ -56,6 +56,11 @@ H=[('ALFA INVENTATA','12','+100,00','10,00'),('Beta World UCITS ETF Acc','40','-
 shot('fineco1',H[:2],('9.050,50','1250,50','16,03')); shot('fineco2',H[1:])
 
 # 13 mesi inventati: stipendio, affitto, abbonamento con rincaro, bolletta bimestrale, spesa, un doppio addebito, un rimborso, bonifici verso Fineco.
+wb=openpyxl.load_workbook(out+'/intesa1.xlsx'); ws=wb.active; ws['C15']=8
+for k,(op,amt) in enumerate((('Ricarica ricevuta',50),('Acquisto con ricaricabile',-12.5))):
+    for i,v in enumerate([d.datetime(2026,11,12),op,'inventato','Carta 0000/00002222','SI','Altre uscite','EUR',amt]): ws.cell(27+k,i+1,v)
+    ws.cell(27+k,1).number_format='mm-dd-yy'
+wb.save(out+'/carte.xlsx')
 import random; random.seed(7)
 def grande():
     rows=[]; start=d.date(2025,11,1); end=d.date(2026,11,20); n=[0]
