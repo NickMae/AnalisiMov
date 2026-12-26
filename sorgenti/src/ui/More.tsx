@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import { movementsCsv, holdingsCsv } from '../core/export';
 import { PALETTE, type Category, type Group } from '../core/categories';
-import { parseCents, today } from '../core/money';
+import { parseCents } from '../core/money';
 import { removeCategory, saveCategory, saveRule, saveSetting } from '../core/store';
-import { Amt, download, Sheet, type View } from './kit';
+import { Amt, Sheet, type View } from './kit';
 import { sum } from '../core/dates';
 
-const PAGES: [string, string, string][] = [['importa', 'Importa', 'Excel Intesa e screenshot Fineco'], ['conti', 'Conti e saldi', 'Scrivi e controlla i saldi'], ['categorie', 'Categorie e budget', 'Nomi, colori e limiti mensili'], ['regole', 'Regole', 'Come vengono scelte le categorie'], ['backup', 'Backup', 'Salva, ripristina o cancella tutto'], ['prove', 'Prove', "Controllo dell'app su questo iPhone"]];
+const PAGES: [string, string, string][] = [['analisi', 'Analisi', 'Obiettivi, raggi X degli ETF, simulazioni'], ['importa', 'Importa', 'Excel Intesa e screenshot Fineco'], ['conti', 'Conti e saldi', 'Scrivi e controlla i saldi'], ['categorie', 'Categorie e budget', 'Nomi, colori e limiti mensili'], ['regole', 'Regole', 'Come vengono scelte le categorie'], ['backup', 'Backup', 'Salva, ripristina o cancella tutto'], ['prove', 'Prove', "Controllo dell'app su questo iPhone"]];
 export function More({ db, data, refresh, go }: View & { go: (t: string) => void }) {
-  const hidden = !!data.settings.get('privacy'); const n = today();
+  const hidden = !!data.settings.get('privacy'); 
   return <><h1>Altro</h1><section className="card menu">{PAGES.map(([id, t, d]) => <button className="mv" key={id} onClick={() => go(id)}><span className="grow">{t}<small>{d}</small></span><i className="chev" aria-hidden="true" /></button>)}</section>
     <section className="card"><h2>Privacy</h2><button className="second" aria-pressed={hidden} onClick={async () => { await saveSetting(db, 'privacy', !hidden); await refresh(); }}>{hidden ? 'Mostra gli importi' : 'Nascondi gli importi'}</button><p className="note">Sfoca le cifre sullo schermo. I dati restano solo su questo iPhone: l'app non può inviarli.</p></section>
-    <section className="card"><h2>Esporta per Excel</h2><button className="second" disabled={!data.items.length} onClick={() => download(`movimenti-${n}.csv`, movementsCsv(data.items, data.cats), 'text/csv')}>Movimenti</button><button className="second" disabled={!data.holdings.rows.length} onClick={() => download(`titoli-${n}.csv`, holdingsCsv(data.holdings.rows), 'text/csv')}>Titoli</button><p className="note">Questi file non sono cifrati: scegli tu dove salvarli.</p></section><p className="note">Versione {__APP_VERSION__}</p></>;
+    <p className="note">Versione {__APP_VERSION__}</p></>;
 }
 export function Categories({ db, data, refresh }: View) {
   const [e, setE] = useState<(Category & { text: string }) | null>(null); const cap = sum(data.cats.map((c) => c.budget ?? 0)); const used = new Set(data.items.map((i) => i.cat));

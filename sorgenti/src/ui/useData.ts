@@ -13,7 +13,7 @@ export interface ImportInfo extends ImportRec { period: Period; read: number; ca
 export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
   cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>; forecast: Forecast | null;
-  worth: Point[]; bank: Point[]; finecoSeries: FinPoint[]; current: Snapshot[]; holdings: { rows: Row[]; total: number; other: number }; meta: Instrument[]; ops: Op[]; positions: Map<string, Position>; comps: Map<string, Composition>; goals: Goal[]; settings: Map<string, unknown>;
+  worth: Point[]; bank: Point[]; cc: Point[]; finecoSeries: FinPoint[]; current: Snapshot[]; holdings: { rows: Row[]; total: number; other: number }; meta: Instrument[]; ops: Op[]; positions: Map<string, Position>; comps: Map<string, Composition>; goals: Goal[]; settings: Map<string, unknown>;
   covers: (a: string, b: string) => boolean;
 }
 /** Movimenti, saldi e analisi si ricalcolano sempre dalle righe originali e dalle scelte dell'utente. */
@@ -45,6 +45,6 @@ export async function load(db: ProvaDB): Promise<Data> {
   return {
     imports: info, outcome, decisions, snapshots: snaps, statements, lines, folio: portfolioAll(current), fineco, each, names, finIds, withPension, current, total, rows: raw.length + snapshots.reduce((a, s) => a + s.holdings.length, 0),
     cats, rules, items, months, full: fullMonths(months, covers), asOf, rec, alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items), forecast: asOf ? forecast(items, cats, rec, asOf, covers) : null,
-    worth: finecoSeries.length ? combine([...hist, forWorth]) : combine(hist), bank: combine(hist), finecoSeries, holdings: rowsOf(current, meta), meta, ops, positions: positions(ops), comps: new Map(comps.map((c) => [c.holding, c])), goals, settings: new Map(settings.map((s) => [s.key, s.value])), covers,
+    worth: finecoSeries.length ? combine([...hist, forWorth]) : combine(hist), bank: combine(hist), cc: combine(lines.filter((l) => l.id.startsWith('Conto ') && !isFineco(l.id)).map((l) => accountHistory(l, outcome, periods))), finecoSeries, holdings: rowsOf(current, meta), meta, ops, positions: positions(ops), comps: new Map(comps.map((c) => [c.holding, c])), goals, settings: new Map(settings.map((s) => [s.key, s.value])), covers,
   };
 }

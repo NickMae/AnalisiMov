@@ -1,3 +1,5 @@
+import { pacMonthly } from '../core/pac';
+import { pacsOf } from './Pacs';
 import { useState } from 'react';
 import { totals, inMonth } from '../core/analysis';
 import { build, columns, guess, overlap, readTable, xray, type Mapping, type Role } from '../core/composition';
@@ -58,7 +60,7 @@ function Compare({ data }: { data: View['data'] }) {
 }
 interface Plan { monthly: string; years: string; low: string; mid: string; high: string; infl: string }
 function Future({ db, data, refresh }: View) {
-  const [p, setP] = useState<Plan>((data.settings.get('plan') as Plan | undefined) ?? { monthly: '300', years: '15', low: '1', mid: '4', high: '7', infl: '2' }); const set = (k: keyof Plan) => (e: { target: { value: string } }) => setP({ ...p, [k]: e.target.value }); const n = (s: string) => Number(s.replace(',', '.')) || 0;
+  const [p, setP] = useState<Plan>((data.settings.get('plan') as Plan | undefined) ?? { monthly: pacMonthly(pacsOf(data), today()) ? String(Math.round(pacMonthly(pacsOf(data), today()) / 100)) : '300', years: '15', low: '1', mid: '4', high: '7', infl: '2' }); const set = (k: keyof Plan) => (e: { target: { value: string } }) => setP({ ...p, [k]: e.target.value }); const n = (s: string) => Number(s.replace(',', '.')) || 0;
   const start = data.fineco.titles ?? data.total; const m = parseCents(p.monthly) ?? 0; const y = Math.max(1, Math.min(50, Math.round(n(p.years)))); const s = (['low', 'mid', 'high'] as const).map((k) => project(start, m, y, n(p[k]), n(p.infl))); const put = start + m * 12 * y; const hi = Math.max(...s[2], put, 1); const X = (i: number) => 5 + (i / y) * 340, Y = (v: number) => 132 - (Math.max(0, v) / hi) * 122; const path = (l: number[]) => l.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
   const full = data.full.slice(-3); const save = full.length ? Math.round(sum(full.map((k) => { const t = totals(inMonth(data.items, k), data.cats); return t.in - t.out; })) / full.length) : null;
   const [g, setG] = useState<{ name: string; target: string; date: string; have: string } | null>(null);

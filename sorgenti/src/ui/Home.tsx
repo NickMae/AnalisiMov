@@ -7,6 +7,9 @@ import { decide, saveOverride } from '../core/store';
 import { isFineco } from '../core/wealth';
 import { Amt, Bars, Empty, Line, Meter, Seg, type View } from './kit';
 import { label } from './Accounts';
+import { nextOne } from '../core/pac';
+import { pacsOf } from './Pacs';
+import { activeTips } from './Tips';
 
 export function Home({ db, data, refresh, go }: View & { go: (t: string) => void }) {
   const [span, setSpan] = useState<'m' | 't' | 'a' | 'x'>('t'); const [what, setWhat] = useState<'tutto' | 'banca'>('tutto');
@@ -22,6 +25,8 @@ export function Home({ db, data, refresh, go }: View & { go: (t: string) => void
   const bank = lines.filter((l) => !isFineco(l.id) && l.id.startsWith('Conto')).reduce<number | null>((a, l) => (l.cents === null ? a : (a ?? 0) + l.cents), null);
   const tips = asOf ? insights(items, cats, data.rec, ym, asOf, data.full, euro) : [];
   const last = Array.from({ length: 6 }, (_, k) => addMonths(ym, k - 5)).filter((m) => data.months.includes(m));
+  const pacs = pacsOf(data).map((p) => ({ p, n: nextOne(p, today()) })).filter((x) => x.n).sort((a, b) => a.n!.date.localeCompare(b.n!.date));
+  const advice = activeTips(data); const worthIt = sum(advice.map((t) => t.year));
   const budget = cats.filter((c) => c.budget).length; const spent = budget ? sum(cats.filter((c) => c.budget).map((c) => totals(inMonth(items, ym).filter((i) => i.cat === c.id), cats).out)) : 0; const cap = sum(cats.map((c) => c.budget ?? 0));
   return (
     <>
@@ -32,6 +37,8 @@ export function Home({ db, data, refresh, go }: View & { go: (t: string) => void
         <Seg label="Periodo" value={span} onChange={setSpan} options={{ m: 'Mese', t: '3 mesi', a: 'Anno', x: 'Tutto' }} />
         {data.worth.length > 1 && data.bank.length > data.worth.length && <Seg label="Serie" value={what} onChange={setWhat} options={{ tutto: 'Tutto', banca: 'Solo Intesa' }} />}
         {data.finecoSeries.length === 1 && <p className="note">Il patrimonio completo parte dal {day(data.finecoSeries[0].d)}, primo valore Fineco noto. Cresce a ogni aggiornamento.</p>}</section>
+      {advice.length > 0 && <section className="card tip"><div className="tiphead"><h2>{advice.length === 1 ? 'Un consiglio' : `${advice.length} consigli`} per te</h2>{worthIt > 0 && <span className="gain">≈ <Amt c={worthIt} /><small>all'anno</small></span>}</div><ul className="tips">{advice.slice(0, 3).map((t) => <li key={t.id} className="amt-line">{t.title}</li>)}</ul><button onClick={() => go('consigli')}>Guarda i consigli</button></section>}
+      {pacs[0] && <section className="card"><h2>Prossima rata PAC</h2><div className="row"><span>{pacs[0].p.name}<small>{day(pacs[0].n!.date)}</small></span><strong><Amt c={pacs[0].n!.cents} /></strong></div></section>}
       {data.outcome.open.length > 0 && <section className="card warn"><h2>Da confermare: {data.outcome.open.length}</h2><p>Finché non decidi, contano separatamente e i totali sono provvisori.</p>{data.outcome.open.slice(0, 5).map((p) => <Ask key={p.key} p={p} act={async (k, y) => { await decide(db, k, y); await refresh(); }} />)}{data.outcome.open.length > 5 && <p>Altre {data.outcome.open.length - 5} dopo queste.</p>}</section>}
       {old.length > 0 && <section className="card warn"><p>{old.join(' ')}</p><button className="second" onClick={() => go('importa')}>Aggiorna i dati</button></section>}
       <section className="card"><h2>{monthName(ym)}</h2><div className="tri"><div><small>Entrate</small><strong className="up"><Amt c={t.in} /></strong></div><div><small>Uscite</small><strong><Amt c={t.out} /></strong></div><div><small>Risparmio</small><strong className={t.in - t.out < 0 ? 'down' : 'up'}><Amt c={t.in - t.out} /></strong></div></div>

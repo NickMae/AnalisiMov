@@ -10,12 +10,13 @@ import { Invest } from './Invest';
 import { Categories, More, Rules } from './More';
 import { Spend } from './Spend';
 import { TestView } from './TestView';
+import { Advice } from './Tips';
 import { load, type Data } from './useData';
 
 const db = new ProvaDB();
 let launch: Promise<unknown> | undefined;
-const TABS = { home: 'Home', spese: 'Spese', investi: 'Titoli', analisi: 'Analisi', altro: 'Altro' } as const;
-const ICONS: Record<keyof typeof TABS, string> = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', spese: 'M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2zM8.5 9h7M8.5 13h5', investi: 'M4 20V10M10 20V4M16 20v-8M21 20H3', analisi: 'M12 3a9 9 0 1 0 9 9h-9zM16 3.5A9 9 0 0 1 20.500 8H16z', altro: 'M5 12h.01M12 12h.01M19 12h.01' };
+const TABS = { home: 'Home', consigli: 'Consigli', spese: 'Spese', investi: 'Titoli', altro: 'Altro' } as const;
+const ICONS: Record<keyof typeof TABS, string> = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', spese: 'M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2zM8.5 9h7M8.5 13h5', investi: 'M4 20V10M10 20V4M16 20v-8M21 20H3', consigli: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z', altro: 'M5 12h.01M12 12h.01M19 12h.01' };
 
 export function App() {
   const [tab, setTab] = useState<string>('home');
@@ -51,7 +52,7 @@ export function App() {
         {error && <section className="card bad" role="alert"><h2>Archivio non disponibile</h2><p>Il database non si apre. Non cancellare l'app: chiudila e riaprila.</p></section>}
         {!data && !error && <p className="lead" role="status">Controllo dei dati in corso…</p>}
         {!(tab in TABS) && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
-        {v && tab === 'home' && <Home {...v} go={go} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
+        {v && tab === 'home' && <Home {...v} go={go} />}{v && tab === 'consigli' && <Advice {...v} go={go} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
         {v && tab === 'importa' && <FilesView {...v} account={acc} />}{v && tab === 'conti' && <Accounts {...v} titles={(id) => { setAcc(id); setTab('importa'); requestAnimationFrame(() => document.querySelector(`[data-fin="${id}"]`)?.scrollIntoView({ block: 'center' })); }} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
         {data && tab === 'backup' && <BackupView db={db} rows={data.rows} hasData={data.rows + data.statements.length + data.ops.length > 0} refresh={refresh} />}
         {tab === 'prove' && <TestView db={db} list={list} refresh={refresh} />}

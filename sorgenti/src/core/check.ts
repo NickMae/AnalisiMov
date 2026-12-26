@@ -1,0 +1,70 @@
+import { folioTips, monthlyLeft, reserve, type Input } from './advice';
+import { sameDay, sum } from './dates';
+import { CLASSES, NONE, terCost, type Row } from './invest';
+import { pacMonthly } from './pac';
+
+/** Ribasso severo ipotizzato per classe, in %. E' un metro dell'app, non una previsione. */
+export const STRESS: Record<string, number> = { 'Azioni globali': 50, 'Azioni di area o settore': 60, 'Mercati emergenti': 60, 'Azioni singole': 75, Obbligazioni: 20, 'Materie prime': 45, 'Liquidità': 0, Altro: 50, [NONE]: 50 };
+const stress = (cls: string) => STRESS[cls] ?? 50;
+export type Answer = 'si' | 'no' | 'nonserve';
+export const SHIELDS: [string, string, string][] = [['rcf', 'Responsabilità civile della famiglia', 'danni causati ad altri da te, dai familiari o dalla casa'], ['infortuni', 'Infortuni e invalidità', 'la perdita del tuo reddito se non puoi più lavorare'], ['vita', 'Assicurazione sulla vita', 'chi dipende dal tuo reddito'], ['casa', 'Assicurazione sulla casa', 'incendio, acqua ed eventi naturali'], ['pensione', 'Previdenza integrativa', 'la differenza tra ultimo stipendio e pensione']];
+export interface Score { id: string; title: string; score: number | null; fact: string; critique: string; rule: string }
+/** 100 a `good`, 0 a `bad`, in linea retta tra i due. */
+const scale = (v: number, good: number, bad: number) => Math.round(Math.max(0, Math.min(1, (v - bad) / (good - bad))) * 100);
+const p = (n: number, d = 0) => n.toFixed(d).replace('.', ',') + '%';
+export interface Extra { shields: Record<string, Answer>; countries: { top: string; pct: number; known: number } | null }
+export function coverage(x: Input, e: Extra): Score[] {
+  const { euro, rows } = x; const out: Score[] = []; const add = (id: string, title: string, rule: string, score: number | null, fact: string, critique: string) => out.push({ id, title, rule, score, fact, critique });
+  const r = reserve(x); const have = r.known ? r.liquid / r.out : 0;
+  add('riserva', 'Imprevisti', `100 con ${x.months} mesi di spese disponibili, 0 senza riserva.`, r.known ? scale(have, x.months, 0) : null, r.known ? `Hai ${have.toFixed(1).replace('.', ',')} mesi di spese in liquidità: ${euro(r.liquid)}.` : 'Servono almeno un mese completo di movimenti e il saldo del conto.', !r.known ? '' : have >= x.months * 2 ? 'Coperto, forse troppo: la parte in più perde valore con i prezzi.' : have >= x.months ? 'Coperto secondo la riserva che hai scelto.' : `Scoperto: mancano ${euro(r.cushion - r.liquid)}. Con una spesa grossa dovresti vendere titoli, magari in perdita.`);
+  const l = monthlyLeft(x); const rate = l && l.in > 0 ? (l.left / l.in) * 100 : null;
+  add('risparmio', 'Capacità di risparmio', '100 se metti da parte il 20% delle entrate, 0 se le spendi tutte.', rate === null ? null : scale(rate, 20, 0), rate === null ? 'Servono tre mesi completi con entrate.' : `Ti resta il ${p(rate)} delle entrate, ${euro(Math.round(l!.left))} al mese.`, rate === null ? '' : rate >= 20 ? 'Buono: è questo a far crescere il patrimonio, più della scelta dei titoli.' : rate > 0 ? 'Margine sottile: parti dai consigli con l’importo più alto.' : 'Spendi più di quanto entra: investire altro ora significa consumare la riserva.');
+  const T = x.total; const loss = sum(rows.map((k) => ((k.value ?? 0) * stress(k.cls)) / 100)) + (Math.max(0, T - sum(rows.map((k) => k.value ?? 0))) * 50) / 100; const wealth = T + r.liquid; const hit = wealth ? (loss / wealth) * 100 : 0; const listed = T ? (sum(rows.map((k) => k.value ?? 0)) / T) * 100 : 0; const part = rows.length > 0 && listed < 90; const none = !rows.length || part; const lack = part ? `Gli screenshot elencano solo il ${p(listed)} del valore: aggiungi i titoli mancanti.` : 'Servono i titoli.';
+  add('ribasso', 'Tenuta a un crollo', '100 se un ribasso severo toglie al massimo il 15% di titoli più liquidità, 0 dal 50% in su.', !rows.length || !r.known ? null : scale(hit, 15, 50), !rows.length ? 'Servono i titoli.' : !r.known ? `In un ribasso severo ipotetico i titoli perderebbero ${euro(Math.round(loss))}. Per il voto serve anche la tua liquidità.` : `In un ribasso severo ipotetico perderesti ${euro(Math.round(loss))}, il ${p(hit)} di titoli più liquidità.`, !rows.length || !r.known ? '' : hit <= 15 ? 'La liquidità attutisce bene il colpo.' : hit < 35 ? 'Regge, ma solo se in quel momento non sei costretto a vendere.' : 'Molto esposto: chiediti se riusciresti a non vendere vedendo quella cifra in rosso.');
+  const bets = sum(rows.filter((k) => ['Azioni singole', 'Azioni di area o settore'].includes(k.cls)).map((k) => k.w));
+  add('mirate', 'Diversificazione', '100 fino al 10% in singole aziende, aree o settori, 0 dal 60%.', none ? null : scale(bets, 10, 60), none ? lack : `Il ${p(bets)} dei titoli è in scommesse mirate.`, none ? '' : bets <= 10 ? 'Portafoglio ampio.' : bets <= 30 ? 'Accettabile se ognuna è una scelta che sapresti spiegare.' : 'Tanto peso su poche idee: se sbagliano, la parte globale non basta a compensare.');
+  const big = rows.filter((k) => k.stock).sort((a, b) => b.w - a.w)[0]; const bw = big?.w ?? 0;
+  add('azienda', 'Dipendenza da una sola azienda', '100 fino al 5% dei titoli, 0 dal 25%. Conta solo le azioni che possiedi direttamente.', none ? null : scale(bw, 5, 25), none ? lack : big ? `${big.name} è la più grande, con il ${p(bw)}.` : 'Non hai azioni singole riconosciute.', none ? '' : bw <= 5 ? 'Nessuna singola azione pesa troppo.' : bw <= 10 ? 'Peso contenuto, ma da tenere d’occhio.' : 'Una cattiva notizia su questa azienda si sente su tutto il resto.');
+  add('paesi', 'Equilibrio tra Paesi', '100 se il Paese più grande pesa al massimo il 50%, 0 dal 90%. Serve la composizione di almeno metà del portafoglio.', e.countries && e.countries.known >= 50 ? scale(e.countries.pct, 50, 90) : null, e.countries && e.countries.known >= 50 ? `${e.countries.top} pesa il ${p(e.countries.pct)} della parte nota (${p(e.countries.known)} del portafoglio).` : 'Carica le composizioni degli ETF in Analisi, Raggi X.', e.countries && e.countries.known >= 50 ? (e.countries.pct > 65 ? 'Dipendi molto da un’economia, una valuta e una politica sola.' : 'Nessun Paese domina in modo anomalo.') : '');
+  const c = terCost(rows); const ter = c.covered >= 50 ? sum(rows.filter((k) => k.ter !== undefined).map((k) => k.w * k.ter!)) / c.covered : null;
+  add('costi', 'Costi degli strumenti', '100 con TER medio fino allo 0,20%, 0 dall’1%.', ter === null ? null : scale(ter, 0.2, 1), ter === null ? 'Scrivi il TER degli ETF in Titoli: serve per almeno metà del portafoglio.' : `TER medio ${p(ter, 2)}, circa ${euro(c.year)} all'anno.`, ter === null ? '' : ter <= 0.25 ? 'Ben controllati.' : 'Paghi ogni anno, anche quando il mercato scende.');
+  const said = SHIELDS.map(([id, n, w]) => ({ id, n, w, a: e.shields[id] })); const yes = said.filter((k) => k.a === 'si'), no = said.filter((k) => k.a === 'no'); const all = said.every((k) => k.a);
+  add('protezioni', 'Protezioni personali', 'Quota di protezioni attive tra quelle che ti servono. Le indichi tu qui sotto.', all && yes.length + no.length ? Math.round((yes.length / (yes.length + no.length)) * 100) : null, all ? `${yes.length} attive, ${no.length} mancanti.` : 'Rispondi alle domande qui sotto.', no.length ? `Scoperto su: ${no.map((k) => `${k.n.toLowerCase()} (${k.w})`).join('; ')}.` : all ? 'Nessun buco tra quelle elencate. Controlla massimali ed esclusioni.' : '');
+  return out;
+}
+export const overall = (s: Score[]) => { const k = s.filter((x) => x.score !== null); return k.length ? Math.round(sum(k.map((x) => x.score!)) / k.length) : null; };
+export const grade = (n: number) => (n >= 75 ? 'coperto' : n >= 45 ? 'da migliorare' : 'scoperto');
+/** Quali mercati ci sono e quali no: un'assenza e' un fatto, non per forza un errore. */
+export function markets(rows: Row[]) {
+  const w = (c: string) => sum(rows.filter((r) => r.cls === c).map((r) => r.w)); const world = w('Azioni globali') > 0; const inWorld = rows.some((r) => /all-?world|acwi|all country/i.test(r.name));
+  return CLASSES.filter((c) => !['Altro', 'Liquidità'].includes(c)).map((c) => ({ cls: c, w: w(c), note: w(c) > 0 ? '' : c === 'Mercati emergenti' && inWorld ? 'già compresi nel tuo ETF mondiale' : c === 'Azioni globali' ? 'manca la base diversificata' : c === 'Obbligazioni' ? 'manca la parte che di solito oscilla meno' : c === 'Materie prime' ? 'assente, facoltativa' : c === 'Mercati emergenti' && world ? 'assente, salvo che siano nel fondo globale' : 'assente' }));
+}
+
+export interface Ask { name: string; cls: string; cents: number; kind: 'once' | 'monthly'; years: number; spread: number; fee: number }
+export interface Check { ok: boolean | null; title: string; text: string }
+export interface Plan { verdict: 'si' | 'parte' | 'no' | 'dati'; head: string; checks: Check[]; steps: { date: string; cents: number }[]; done: boolean; loss: number; can: number }
+const down = (c: number) => Math.max(0, Math.floor(c / 1000) * 1000);
+/** Sostenibilita' di un investimento sui conti dell'utente. Non giudica se il titolo salira'. */
+export function plan(a: Ask, x: Input): Plan {
+  const { euro } = x; const r = reserve(x); const l = monthlyLeft(x); const checks: Check[] = []; const loss = Math.round((a.cents * stress(a.cls)) / 100); const pac = pacMonthly(x.pacs, x.now);
+  if (!r.known || !l) return { verdict: 'dati', head: 'Mancano dati per rispondere', checks: [{ ok: null, title: 'Cosa serve', text: 'Il saldo del conto e almeno tre mesi completi di movimenti Intesa.' }], steps: [], done: false, loss, can: 0 };
+  const free = down(r.liquid - r.cushion); const margin = down(l.left - pac); const steps: Plan['steps'] = []; let done = false; const once = a.kind === 'once';
+  checks.push({ ok: r.liquid >= r.cushion, title: 'Riserva per imprevisti', text: r.liquid >= r.cushion ? `Tolti ${x.months} mesi di spese restano ${euro(free)} investibili.` : `Mancano ${euro(Math.round(r.cushion - r.liquid))} alla riserva di ${x.months} mesi: viene prima.` });
+  checks.push({ ok: once ? (free >= a.cents ? true : margin > 0 ? null : false) : margin >= a.cents && r.liquid >= r.cushion, title: 'Margine mensile', text: `Ti restano in media ${euro(Math.round(l.left))} al mese${pac ? `, di cui ${euro(pac)} già nei PAC` : ''}: ${margin > 0 ? `${euro(margin)} liberi` : 'nulla di libero'}.` });
+  const risky = stress(a.cls) >= 40; const need = risky ? 5 : a.cls === 'Obbligazioni' ? 2 : 0; checks.push({ ok: a.years >= need, title: 'Orizzonte', text: a.years >= need ? `${a.years} anni ${risky ? 'danno tempo per recuperare un ribasso, senza garanzie' : 'sono compatibili con questo tipo di strumento'}.` : `Tra ${a.years} ${a.years === 1 ? 'anno' : 'anni'} ti servono: potresti dover vendere durante un ribasso. Per somme a breve si guarda a depositi o titoli di Stato con scadenza vicina.` });
+  const old = x.rows.find((k) => k.name === a.name); const added = once ? a.cents : a.cents * 12; const T = x.total + added; const re = (list: Row[]) => list.map((k) => ({ ...k, w: T ? ((k.value ?? 0) / T) * 100 : 0 }));
+  const after = re(old ? x.rows.map((k) => (k === old ? { ...k, value: (k.value ?? 0) + added } : k)) : [...x.rows, { name: a.name, qty: '', value: added, exact: true, gain: 0, w: 0, cls: a.cls, sure: true, stock: a.cls === 'Azioni singole' }]); const me = after.find((k) => k.name === a.name)!; const before = new Set(folioTips(x.rows, euro).map((t) => t.id)); const fresh = x.rows.length ? folioTips(after, euro).filter((t) => !before.has(t.id) && !['dividendi', 'briciole', 'costi'].includes(t.id)) : [];
+  const targeted = ['Azioni singole', 'Azioni di area o settore'].includes(a.cls); const heavy = me.w > (a.cls === 'Azioni singole' ? 10 : 20) && targeted;
+  if (x.rows.length) checks.push({ ok: heavy ? false : fresh.length ? null : true, title: 'Effetto sul portafoglio', text: `${once ? 'Peserebbe' : 'Dopo un anno peserebbe'} il ${p(me.w)} dei titoli${old ? `, oggi ${p(old.w)}` : ''}.${heavy ? ' È tanto per una scommessa mirata.' : ''}${fresh.length ? ' ' + fresh.map((t) => t.title + '.').join(' ') : ''}` });
+  checks.push({ ok: null, title: 'Se va male', text: stress(a.cls) ? `In un ribasso severo ipotetico del ${stress(a.cls)}% ${once ? 'questa somma perderebbe' : 'un anno di rate perderebbe'} ${euro(Math.round((added * stress(a.cls)) / 100))}.` : 'Per la liquidità il rischio principale è la perdita di valore con i prezzi.' });
+  if (once) {
+    let left = a.cents; const want = Math.ceil(a.cents / a.spread / 100) * 100; let owed = 0; const base = Math.max(0, free);
+    for (let k = 0; k < 60 && left > 0; k++) { owed = Math.min(left, owed + (k < a.spread ? want : 0)); const room = base + Math.max(0, r.liquid < r.cushion ? 0 : margin) * k - (a.cents - left) - a.fee * steps.length; const pay = Math.min(owed, left, room - a.fee); if (pay >= Math.min(left, 1000)) { steps.push({ date: k ? sameDay(x.now, k) : x.now, cents: pay }); left -= pay; owed -= pay; } }
+    done = left <= 0;
+  } else { const c = r.liquid >= r.cushion ? Math.min(a.cents, margin) : 0; done = c >= a.cents; if (c >= 1000) for (let k = 1; k <= 3; k++) steps.push({ date: sameDay(x.now, k), cents: c }); }
+  if (a.fee > 0) { const base = steps[0]?.cents ?? a.cents; const q = (a.fee / base) * 100; checks.push({ ok: q < 0.5, title: 'Commissioni', text: `${euro(a.fee)} su ${euro(base)} sono il ${p(q, 2)}${q >= 0.5 ? ': meglio versamenti più grandi e meno frequenti' : ''}.` }); }
+  const can = once ? sum(steps.map((s) => s.cents)) : steps[0]?.cents ?? 0; const all = once && free >= a.cents; const time = a.years >= need;
+  const verdict: Plan['verdict'] = !steps.length || !time ? 'no' : heavy || !done || (once && !all) ? 'parte' : 'si';
+  const head = verdict === 'si' ? 'Sì, i tuoi conti lo reggono' : verdict === 'no' ? (time ? 'Non adesso' : 'No, con questo orizzonte') : heavy && done && (all || !once) ? 'I conti reggono, ma pesa troppo' : once ? (done ? 'Sì, ma a tappe' : 'Solo in parte') : `Solo fino a ${euro(can)} al mese`;
+  return { verdict, head, checks, steps: time ? steps : [], done, loss, can };
+}

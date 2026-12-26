@@ -1,13 +1,15 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import 'fake-indexeddb/auto';
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { alerts, byCategory, forecast, fullMonths, inMonth, insights, monthsOf, recurring, refunds, totals } from '../src/core/analysis';
+import { amountAt, instalments, nextOne, status, type Pac } from '../src/core/pac';
+import { coverage, overall, plan, STRESS } from '../src/core/check';
+import { folioTips, monthlyOut, pension, RATES, tips } from '../src/core/advice';
 import { adopt, classify, DEFAULTS, shopOf, unknown, type Override, type Rule } from '../src/core/categories';
 import { build, company, guess, num, overlap, readTable, xray, type Composition } from '../src/core/composition';
 import { sameDay } from '../src/core/dates';
 import { ProvaDB } from '../src/core/db';
 import { dietz, linked, positions, xirr, type Op } from '../src/core/engine';
-import { movementsCsv } from '../src/core/export';
 import { accountHistory, combine, finecoHistory } from '../src/core/history';
 import { isCard, parseIntesa } from '../src/core/intesa';
 import { totalUsable } from '../src/core/fineco';
@@ -64,6 +66,55 @@ describe('categorie automatiche', () => {
     expect(cat(m, [{ key: k[0], cat: 'casa' }, { key: k[1], cat: 'auto' }])[2].cat).toBe('altro');
   });
   it('un importo fisso mensile sconosciuto diventa abbonamento, il resto resta da scegliere', () => { const l = cat([...one('Zzyx Qwerty'), ...one('Kkk Jjj')]); const a = adopt(l, new Set([l[0].key]), DEFAULTS); expect(a[0]).toMatchObject({ cat: 'abbonamenti', by: 'fissa' }); expect(unknown(a).map((x) => x.shop)).toEqual(['kkk jjj']); });
+});
+describe('consigli', () => {
+  const l = items(); const rec = recurring(l, ASOF); const row = (name: string, w: number, x: object = {}) => ({ name, qty: '1', value: w * 10000, exact: true, gain: 0, w, cls: 'Altro', sure: true, stock: false, ...x }); const flat = (v: number) => Array.from({ length: 91 }, (_, i) => ({ d: new Date(Date.parse(ASOF) - (90 - i) * 86400000).toISOString().slice(0, 10), v }));
+  const base = { items: l, cats: DEFAULTS, rec, alerts: alerts(l, rec, ASOF), full: fullMonths(monthsOf(l), cov), asOf: ASOF, account: flat(1500000), jar: 0, finCash: 0, hasFineco: true, rows: [], total: 0, months: 3, rates: RATES, verdict: {}, euro, now: ASOF, pacs: [] as Pac[], cashOf: () => 5000 as number | null, nameOf: () => 'Uno' };
+  const get = (x: object, id: string) => tips({ ...base, ...x }).find((t) => t.id === id);
+  it('liquidita: riserva, parte ferma e resa seguono le ipotesi dichiarate', () => {
+    const t = get({}, 'liquidita')!; const idle = Math.floor((1500000 - monthlyOut(base) * 3) / 10000) * 10000; expect(t.year).toBe(Math.round(idle * 0.0276)); expect(t.sure).toBe(false);
+    expect(get({ account: flat(200000) }, 'liquidita')).toBeUndefined(); expect(get({ account: flat(200000) }, 'riserva')!.why).toContain('tu ne vuoi 3'); expect(get({ account: [] }, 'liquidita')).toBeUndefined();
+  });
+  it('tagli scelti da te, rincari, doppi addebiti', () => { const v = rec.find((r) => r.shop === 'videoflusso')!; expect(get({}, 'tagli')).toBeUndefined(); expect(get({ verdict: { [v.id]: 'taglio' } }, 'tagli')!.year).toBe(1599 * 12); expect(get({}, 'rincaro:' + v.id)!.year).toBe(3600); expect(get({ verdict: { [v.id]: 'taglio' } }, 'rincaro:' + v.id)).toBeUndefined(); expect(tips(base).filter((t) => t.id.startsWith('doppio')).map((t) => t.once)).toEqual([1840]); });
+  it('commissioni annue dai mesi completi e bollo solo nella fascia evitabile', () => {
+    const fee = base.full.slice(-12).flatMap((m, i) => [0, 1].map((k) => ({ ...l[0], key: `f${i}${k}`, date: m + '-10', kind: 'commissione' as const, cents: -50, label: 'Commissione', details: '' }))); expect(get({ items: [...l, ...fee] }, 'commissioni')!.year).toBe(1200); expect(get({}, 'commissioni')).toBeUndefined();
+    expect(get({ account: flat(600000) }, 'bollo')!.year).toBe(3420); expect(get({ account: flat(400000) }, 'bollo')).toBeUndefined(); expect(get({ account: flat(1500000) }, 'bollo')).toBeUndefined();
+  });
+  it('portafoglio: doppioni, temi, tetto, dividendi e costi, senza dire compra o vendi', () => {
+    const t = folioTips([row('Global All-World ETF', 50, { cls: 'Azioni globali', ter: 0.1 }), row('Some Emerging ETF (Dist)', 10), row('Quantum Fund', 15, { cls: 'Azioni di area o settore', ter: 0.6 }), row('Alfa Quant', 12, { cls: 'Azioni singole', stock: true }), ...['A', 'B', 'C'].map((n) => row(n, 2))], euro);
+    expect(t.map((x) => x.id).sort()).toEqual(['briciole', 'costi', 'dividendi', 'emergenti', 'grande', 'satelliti', 'tema:quantistico']); expect(t.find((x) => x.id === 'costi')!.why).toContain(euro(750)); expect(t.map((x) => x.title + x.todo).join(' ')).not.toMatch(/\b(compra|vendi)\b/i); expect(folioTips([], euro)).toEqual([]);
+  });
+  it('fondo pensione: tetto rispettato', () => { expect(pension(330000, 100000, 33)).toEqual({ room: 200000, used: 100000, saving: 33000, over: 0 }); expect(pension(500000, 100000, 43)).toMatchObject({ used: 30000, saving: 12900, over: 70000 }); expect(pension(900000, 1, 23).saving).toBe(0); });
+});
+describe('PAC', () => {
+  const p: Pac = { id: 'a', name: 'Fondo Prova', account: 'Conto Fineco', start: '2026-01-31', every: 1, fee: 200, steps: [{ from: '2026-01-31', cents: 10000 }, { from: '2026-04-01', cents: 15000 }], pauses: [{ from: '2026-05-01', to: '2026-05-31' }] };
+  it('fine mese, cambio rata e pausa', () => { expect(instalments(p, '2026-01-01', '2026-06-30').map((x) => [x.date, x.cents])).toEqual([['2026-01-31', 10000], ['2026-02-28', 10000], ['2026-03-31', 10000], ['2026-04-30', 15000], ['2026-06-30', 15000]]); expect(amountAt(p, '2026-03-31')).toBe(10000); const s = status(p, '2026-06-30'); expect([s.count, s.paid, s.fees, s.monthly]).toEqual([5, 60000, 1000, 15000]); });
+  it('prossima rata: futuro lontano, oggi, terminato, in pausa', () => { expect(nextOne({ ...p, start: '2028-03-10', steps: [{ from: '2028-03-10', cents: 1 }] }, '2026-01-01')!.date).toBe('2028-03-10'); expect(nextOne(p, '2026-06-30')!.date).toBe('2026-06-30'); expect(nextOne(p, '2026-07-01')!.date).toBe('2026-07-31'); expect(nextOne({ ...p, every: 12 }, '2026-02-01')!.date).toBe('2027-01-31'); expect(status({ ...p, end: '2026-06-01' }, '2026-07-01')).toMatchObject({ over: true, next: null, monthly: 0, count: 4 }); expect(status({ ...p, pauses: [{ from: '2026-06-01' }] }, '2026-07-01')).toMatchObject({ stop: true, next: null, count: 5 }); });
+  it('consigli: commissioni, liquidita del conto', () => { const l = items(); const x = { items: l, cats: DEFAULTS, rec: [], alerts: [], full: [], asOf: ASOF, account: [], jar: 0, finCash: 0, hasFineco: true, rows: [], total: 0, months: 3, rates: RATES, verdict: {}, euro, now: '2026-06-30', pacs: [p], cashOf: () => 5000, nameOf: () => 'Uno' }; const t = tips(x); expect(t.find((k) => k.id === 'pac-costi')!.year).toBe(1600); expect(t.find((k) => k.id === 'pac-saldo:Conto Fineco')!.why).toContain(euro(15200)); expect(tips({ ...x, cashOf: () => null }).some((k) => k.id.startsWith('pac-saldo'))).toBe(false); });
+});
+describe('copertura e piano', () => {
+  const full = ['2026-01', '2026-02', '2026-03', '2026-04']; const seed = items()[0]; const mk = (d: string, cents: number) => ({ ...seed, key: d + cents, date: d, cents, kind: 'altro' as const, label: 'x', details: '', cat: cents > 0 ? DEFAULTS.find((c) => c.group === 'entrata')!.id : DEFAULTS.find((c) => c.group === 'spesa')!.id, inner: false });
+  const mv = full.flatMap((m) => [mk(m + '-01', 200000), mk(m + '-05', -150000)]); const x = (cash: number, more: object = {}) => ({ items: mv, cats: DEFAULTS, rec: [], alerts: [], full, asOf: '2026-04-30', account: Array.from({ length: 30 }, (_, i) => ({ d: `2026-04-${String(i + 1).padStart(2, '0')}`, v: cash })), jar: 0, finCash: 0, hasFineco: true, rows: [], total: 0, months: 3, rates: RATES, verdict: {}, euro, now: '2026-05-01', pacs: [] as Pac[], cashOf: () => null, nameOf: () => '', ...more });
+  const ask = { name: 'Fondo', cls: 'Azioni globali', cents: 200000, kind: 'once' as const, years: 10, spread: 1, fee: 0 }; const tot = (p: ReturnType<typeof plan>) => p.steps.reduce((a, s) => a + s.cents, 0);
+  it('una somma: subito, a tappe, distribuita, non adesso', () => {
+    const a = plan(ask, x(700000)); expect([a.verdict, a.steps.length, tot(a)]).toEqual(['si', 1, 200000]);
+    const b = plan(ask, x(550000)); expect(b.verdict).toBe('parte'); expect(b.steps.map((s) => s.cents)).toEqual([100000, 50000, 50000]); expect(b.done).toBe(true);
+    const c = plan({ ...ask, spread: 3 }, x(700000)); expect(c.steps.length).toBe(3); expect(tot(c)).toBe(200000); expect(c.verdict).toBe('si');
+    expect(plan(ask, x(300000))).toMatchObject({ verdict: 'no', steps: [] }); expect(plan({ ...ask, years: 1 }, x(900000))).toMatchObject({ verdict: 'no', steps: [] }); expect(plan(ask, x(700000, { account: [] })).verdict).toBe('dati');
+  });
+  it('ogni mese: limite dato dal margine meno i PAC', () => { const m = { ...ask, kind: 'monthly' as const, cents: 30000 }; expect(plan(m, x(700000)).verdict).toBe('si'); const pacs: Pac[] = [{ id: '1', name: 'F', account: 'a', start: '2026-01-10', every: 1, fee: 0, steps: [{ from: '2026-01-10', cents: 40000 }], pauses: [] }]; const p = plan(m, x(700000, { pacs })); expect([p.verdict, p.can]).toEqual(['parte', 10000]); expect(plan(m, x(100000)).verdict).toBe('no'); });
+  it('mai oltre il disponibile, commissioni comprese', () => { for (const cash of [450000, 460000, 512300, 800000]) for (const spread of [1, 3, 12]) { const p = plan({ ...ask, cents: 333333, spread, fee: 295 }, x(cash)); let paid = 0; p.steps.forEach((s) => { paid += s.cents + 295; const k = Number(s.date.slice(0, 4)) * 12 + Number(s.date.slice(5, 7)) - (2026 * 12 + 5); expect(paid).toBeLessThanOrEqual(cash - 450000 + 50000 * k); expect(s.cents).toBeGreaterThan(0); }); expect(tot(p)).toBeLessThanOrEqual(333333); } });
+  it('punteggi: noti a mano, e quelli senza dati non contano', () => {
+    const row = (name: string, w: number, cls: string, stock = false) => ({ name, qty: '1', value: w * 10000, exact: true, gain: 0, w, cls, sure: true, stock }); const s = coverage(x(225000, { rows: [row('G', 65, 'Azioni globali'), row('S', 35, 'Azioni singole', true)], total: 1000000 }), { shields: { rcf: 'si' }, countries: null }); const g = (id: string) => s.find((k) => k.id === id)!.score;
+    expect([g('riserva'), g('risparmio'), g('mirate'), g('azienda'), g('paesi'), g('costi'), g('protezioni')]).toEqual([50, 100, 50, 0, null, null, null]); const hit = (650000 * 0.5 + 350000 * 0.75) / 1225000 * 100; expect(g('ribasso')).toBe(Math.round(((50 - hit) / 35) * 100)); expect(overall(s)).toBe(Math.round((50 + 100 + 50 + 0 + g('ribasso')!) / 5)); expect(STRESS['Azioni singole']).toBe(75);
+    const half = coverage(x(225000, { rows: [row('G', 65, 'Azioni globali')], total: 1000000 }), { shields: {}, countries: null }); expect(half.find((k) => k.id === 'mirate')).toMatchObject({ score: null }); expect(coverage(x(1, { account: [], rows: [row('G', 100, 'Azioni globali')], total: 1000000 }), { shields: {}, countries: null }).find((k) => k.id === 'ribasso')!.score).toBeNull();
+    expect(coverage(x(1), { shields: { rcf: 'si', infortuni: 'no', vita: 'nonserve', casa: 'si', pensione: 'no' }, countries: null }).find((k) => k.id === 'protezioni')!.score).toBe(50);
+  });
+});
+describe('nessuna uscita di dati', () => {
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(d + '/' + f.name) : [d + '/' + f.name]));
+  it('il codice non contiene canali di trasmissione', () => { const bad = /XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeer|mailto:|<form|window\.open|https?:\/\/(?!www\.w3\.org)/; const hit = walk('src').filter((f) => /\.tsx?$/.test(f)).filter((f) => bad.test(readFileSync(f, 'utf8'))); expect(hit).toEqual([]);
+    const net = walk('src').flatMap((f) => (/\.tsx?$/.test(f) ? (readFileSync(f, 'utf8').match(/\bfetch\([^)]*/g) ?? []) : [])); expect(net).toEqual(['fetch(`./probe.txt?${Date.now(']); });
 });
 describe('titoli per conto', () => {
   it('solo il totale, spostamento di conto e integrita', async () => {
@@ -179,7 +230,6 @@ describe('archivio versione 5', () => {
     await setBalance(db, 'x', 200, '2025-12-01'); expect((await db.balances.get('x'))!.cents).toBe(100); expect(await db.statements.count()).toBe(2); expect((await integrity(db)).intact).toBe(true);
     await wipe(db); expect(await db.rules.count()).toBe(0); expect(await db.categories.count()).toBe(DEFAULTS.length); await write(db, async () => undefined); db.close();
   });
-  it('neutralizza le formule nel CSV esportato', () => { const s = movementsCsv([{ ...items()[0], label: '=cmd("x")', cents: -1234 }], DEFAULTS); expect(s).toContain('"\'=cmd(""x"")"'); expect(s).toContain('-12,34'); });
   it('regge migliaia di movimenti sovrapposti', () => {
     const big = Array.from({ length: 6 }, (_, k) => G.movements.map((m) => ({ ...m, importId: k + 1, key: `${k}:${m.row}` }))).flat(); const t = performance.now(); const o = reconcile(big, []); const ms = performance.now() - t; expect(big.length).toBeGreaterThan(1800); expect(ms).toBeLessThan(1500);
     expect(o.joined.length).toBeGreaterThan(1000);

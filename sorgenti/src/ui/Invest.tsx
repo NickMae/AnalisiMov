@@ -4,13 +4,16 @@ import { linked, xirr, type Op, type OpType } from '../core/engine';
 import { CLASSES, effective, NONE, terCost, type Row } from '../core/invest';
 import { day, parseCents, today } from '../core/money';
 import { drop, saveInstrument, saveOp } from '../core/store';
+import { Pacs } from './Pacs';
 import { Amt, Empty, Line, Meter, pct, Seg, Sheet, type View } from './kit';
 
-type Tab = 'titoli' | 'rendimento' | 'operazioni';
+export interface OpSeed { name: string; date: string; cents: number; fee: number }
+type Tab = 'titoli' | 'pac' | 'rendimento' | 'operazioni';
 export function Invest(v: View & { go: (t: string) => void }) {
-  const { data } = v; const [tab, setTab] = useState<Tab>('titoli'); const [open, setOpen] = useState<Row | null>(null);
-  return <><h1>Investimenti</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ titoli: 'Titoli', rendimento: 'Rendimento', operazioni: 'Operazioni' }} />
-    {tab === 'titoli' && (data.folio ? <Titles {...v} open={setOpen} /> : <Empty title="Nessun titolo"><p>Aggiungi gli screenshot di Portafoglio, Sintesi dell'app Fineco.</p><button onClick={() => v.go('importa')}>Importa</button></Empty>)}
+  const { data } = v; const [tab, setTab] = useState<Tab>('titoli'); const [open, setOpen] = useState<Row | null>(null); const [seed, setSeed] = useState<OpSeed | null>(null);
+  return <><h1>Investimenti</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ titoli: 'Titoli', pac: 'PAC', rendimento: 'Resa', operazioni: 'Operazioni' }} />
+    {tab === 'titoli' && (data.folio ? <><Titles {...v} open={setOpen} /><button onClick={() => v.go('analisi')}>Analizza il portafoglio</button></> : <Empty title="Nessun titolo"><p>Aggiungi gli screenshot di Portafoglio, Sintesi dell'app Fineco.</p><button onClick={() => v.go('importa')}>Importa</button></Empty>)}
+    {tab === 'pac' && <Pacs {...v} register={setSeed} />}{seed && <OpSheet {...v} seed={seed} close={() => setSeed(null)} />}
     {tab === 'rendimento' && <Returns {...v} />}{tab === 'operazioni' && <Ops {...v} />}
     {open && <TitleSheet {...v} r={open} close={() => setOpen(null)} />}</>;
 }
@@ -59,12 +62,13 @@ function Ops({ db, data, refresh }: View) {
         <details><summary>Operazioni</summary>{data.ops.filter((o) => o.name === p.name).sort((a, b) => b.date.localeCompare(a.date)).map((o) => <div className="row" key={o.id}><span>{TYPES[o.type]}<small>{day(o.date)}{o.qty ? `, ${o.qty.toLocaleString('it-IT')}` : ''}</small></span><span className="right"><Amt c={o.cents} /><button className="plain" onClick={async () => { if (confirm('Eliminare questa operazione?')) { await drop(db, 'ops', o.id); await refresh(); } }}>Elimina</button></span></div>)}</details></section>; })}
     {add && <OpSheet db={db} data={data} refresh={refresh} close={() => setAdd(false)} />}</>;
 }
-function OpSheet({ db, data, refresh, close }: View & { close: () => void }) {
-  const [o, setO] = useState({ name: '', type: 'acquisto' as OpType, date: today(), qty: '', eur: '', fees: '', market: '' }); const [err, setErr] = useState('');
+const txt = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+function OpSheet({ db, data, refresh, seed, close }: View & { seed?: OpSeed; close: () => void }) {
+  const [o, setO] = useState({ name: seed?.name ?? '', type: 'acquisto' as OpType, date: seed?.date ?? today(), qty: '', eur: seed ? txt(seed.cents) : '', fees: seed?.fee ? txt(seed.fee) : '', market: '' }); const [err, setErr] = useState('');
   const set = (k: keyof typeof o) => (e: { target: { value: string } }) => setO({ ...o, [k]: e.target.value }); const needQ = ['apertura', 'acquisto', 'vendita', 'frazionamento'].includes(o.type); const split = o.type === 'frazionamento';
   const save = async () => {
     const qty = needQ ? Number(o.qty.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) : 0; const c = split ? 0 : parseCents(o.eur); const f = o.fees ? parseCents(o.fees) : 0; const m = o.market ? parseCents(o.market) : undefined;
-    if (!o.name.trim()) return setErr('Scegli o scrivi il titolo'); if (needQ && !(qty > 0)) return setErr('Quantità non valida'); if (c === null || c < 0 || (!split && c === 0) || f === null || f < 0 || m === null) return setErr('Scrivi gli importi come 1.234,56'); if (!o.date || o.date > today()) return setErr('La data non può essere futura');
+    if (!o.name.trim()) return setErr('Scegli o scrivi il titolo'); if (needQ && !(qty > 0)) return setErr('Quantità non valida'); if (seed && data.ops.some((x) => x.name === seed.name && x.type === 'acquisto' && x.date === o.date) && !confirm('Hai già registrato un acquisto di questo titolo in questa data. Aggiungerne un altro?')) return; if (c === null || c < 0 || (!split && c === 0) || f === null || f < 0 || m === null) return setErr('Scrivi gli importi come 1.234,56'); if (!o.date || o.date > today()) return setErr('La data non può essere futura');
     const op: Omit<Op, 'id'> = { name: o.name.trim(), type: o.type, date: o.date, qty, cents: c, fees: f, ...(o.type === 'apertura' && m !== undefined ? { market: m } : {}) }; await saveOp(db, op); await refresh(); close();
   };
   return <Sheet title="Nuova operazione" close={close}><label className="field">Titolo<input id="op-nome" list="titoli" value={o.name} onChange={set('name')} /></label><datalist id="titoli">{data.holdings.rows.map((r) => <option key={r.name} value={r.name} />)}</datalist>

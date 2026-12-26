@@ -37,8 +37,3 @@ export function Bars({ bars, legend }: { bars: Bar[]; legend?: [string, string] 
     <div className="bars">{bars.map((b, i) => { const body = <><svg viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true">{b.b !== undefined && <rect className="in" x="1" width="10" y={100 - (Math.max(0, b.b) / max) * 100} height={(Math.max(0, b.b) / max) * 100} />}<rect className={b.dim ? 'out dim' : 'out'} x={b.b !== undefined ? 13 : 4} width={b.b !== undefined ? 10 : 16} y={100 - (Math.max(0, b.a) / max) * 100} height={(Math.max(0, b.a) / max) * 100} /></svg><span>{b.label}</span></>; return b.pick ? <button key={i} aria-pressed={!!b.on} aria-label={`${b.label}: ${euro(b.a)}`} onClick={b.pick}>{body}</button> : <div key={i} aria-label={`${b.label}: ${euro(b.a)}`}>{body}</div>; })}</div></div>;
 }
 export const Empty = ({ title, children }: { title: string; children: ReactNode }) => <section className="card empty"><h2>{title}</h2>{children}</section>;
-export function download(name: string, text: string, type: string) {
-  const f = new File([text], name, { type });
-  if (navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f] }).catch(() => undefined); return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-}
