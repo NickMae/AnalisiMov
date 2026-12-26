@@ -12,6 +12,7 @@ import { load } from '../src/ui/useData';
 import { match, priced } from '../src/core/pac';
 import { changes } from '../src/core/changes';
 import { parseFund } from '../src/core/fund';
+import { densest, finecoRegular, isHigh, monthsBetween, reviewMonths, simulate, typical, type SimInput } from '../src/core/simulate';
 import { folioTips, monthlyOut, pension, RATES, tips } from '../src/core/advice';
 import { adopt, classify, DEFAULTS, shopOf, unknown, type Override, type Rule } from '../src/core/categories';
 import { build, company, guess, num, overlap, readTable, xray, type Composition } from '../src/core/composition';
@@ -176,6 +177,26 @@ describe('investimento in Intesa', () => {
     await saveFund(db, id, 'Fondo Finto', { value: 112000, gain: 7000, qty: '', date: '2026-07-20' }); await saveFund(db, id, 'Fondo Finto', { value: 113000, gain: 8000, qty: '', date: '2026-07-20' }); d = await load(db); expect([d.total, d.snapshots.length, d.statements.length]).toEqual([2113000, 2, 3]); expect(changes(d.snapshots)).toMatchObject({ market: 3000, moved: 10000 }); expect((await integrity(db)).intact).toBe(true);
     await removeFinAccount(db, id); d = await load(db); expect([d.total, d.snapshots.length]).toEqual([2000000, 0]); expect((await integrity(db)).intact).toBe(true); await db.delete();
   });
+});
+describe('simulazione', () => {
+  const seed = items()[0]; const [inc, a, b] = [DEFAULTS.find((c) => c.group === 'entrata')!, ...DEFAULTS.filter((c) => c.group === 'spesa')]; const mk = (d: string, cents: number, cat: string, label = 'x') => ({ ...seed, key: d + cents + cat, date: d, cents, kind: 'altro' as const, label, details: '', cat, inner: false });
+  const full = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']; const outs = [150000, 156000, 148000, 152000, 610000, 480000]; const l = full.flatMap((m, i) => [mk(m + '-01', 220000, inc.id), mk(m + '-05', -Math.min(outs[i], 156000), a.id), ...(outs[i] > 156000 ? [mk(m + '-09', -(outs[i] - 156000), b.id, 'Evento finto')] : [])]);
+  it('riconosce due mesi straordinari su sei e spiega perche', () => {
+    const r = reviewMonths(l, DEFAULTS, full, {}); expect(r.filter((x) => x.oddOut).map((x) => x.ym)).toEqual(['2026-10', '2026-11']); expect(r[4].why[0]).toMatchObject({ name: b.name, extra: 454000 }); expect(r[4].top[0].label).toBe('Evento finto'); expect(r.some((x) => x.oddIn)).toBe(false);
+    const t = typical(r)!; expect([Math.round(t.in), Math.round(t.out), t.n]).toEqual([220000, 151500, 4]); expect(t.net).toBe(68500); expect(t.plain).toBeLessThan(-60000);
+    const u = reviewMonths(l, DEFAULTS, full, { 'out:2026-10': false, 'out:2026-06': true }); expect(u.filter((x) => x.oddOut).map((x) => x.ym)).toEqual(['2026-06', '2026-11']);
+  });
+  it('regge fino a meta dei mesi anomali e non segnala mesi simili', () => { const odd = (v: number[]) => v.map((x) => isHigh(x, densest(v)!)); expect(odd([100, 104, 300, 420])).toEqual([false, false, true, true]); expect(odd([100, 110, 95, 120, 105])).toEqual([false, false, false, false, false]); expect(odd([100, 101, 125])).toEqual([false, false, false]); expect(densest([1, 2])).toBeNull(); expect(typical([])).toBeNull(); });
+  const base: SimInput = { from: '2026-12-26', to: '2027-12-26', cash: 1000000, invested: 2000000, pension: 500000, in: 220000, out: 150000, sigma: 0, n: 4, pacs: [], toPension: 0, costs: 0, extras: [], invRate: [0, 0, 0], penRate: [0, 0, 0] };
+  it('i soldi non nascono: ogni versamento esce dal conto', () => {
+    const p: Pac = { id: 'p', name: 'n', account: 'a', start: '2026-01-15', every: 1, fee: 100, steps: [{ from: '2026-01-15', cents: 20000 }], pauses: [] }; const s = simulate({ ...base, pacs: [p], toPension: 15000, costs: 700, extras: [{ id: '1', name: 'x', date: '2027-03-01', cents: -90000 }, { id: '2', name: 'y', date: '2027-12-20', cents: 180000, yearly: true }] }); const e = s.at(-1)!;
+    expect(s.length).toBe(13); expect(e.inv[1]).toBe(2000000 + 12 * 20000); expect(e.pen[1]).toBe(500000 + 12 * 15000); expect(e.total[1]).toBe(3500000 + 12 * (70000 - 700 - 100) - 90000 + 180000); expect(e.total[0]).toBe(e.total[2]);
+  });
+  it('rendimenti composti, fascia che si allarga, eventi annuali ripetuti', () => {
+    const e = simulate({ ...base, invRate: [0, 4, 7], penRate: [1, 3, 5] }).at(-1)!; expect(e.inv).toEqual([2000000, 2080000, 2140000]); expect(e.pen).toEqual([505000, 515000, 525000]); const s = simulate({ ...base, sigma: 10000 }); const w = (k: number) => s[k].cash[2] - s[k].cash[1]; expect(w(1)).toBe(Math.round(1.28 * 10000 * Math.sqrt(1.25))); expect(w(12)).toBeGreaterThan(w(6)); expect(simulate({ ...base, sigma: 10000, n: 12 })[12].cash[2]).toBeLessThan(s[12].cash[2]);
+    expect(simulate({ ...base, to: '2029-12-26', extras: [{ id: '1', name: 'y', date: '2027-06-01', cents: 1000, yearly: true }] }).at(-1)!.cash[1]).toBe(1000000 + 36 * 70000 + 3000); expect(monthsBetween('2026-01-31', '2026-02-28')).toBe(1); expect(monthsBetween('2026-01-31', '2026-02-27')).toBe(0);
+  });
+  it('versamenti regolari al fondo pensione dai movimenti Fineco', () => { const m = (date: string, cents: number, kind: 'pensione' | 'costo') => ({ key: date + kind, account: 'c', date, value: date, cents, title: '', full: '', booked: true, kind, name: null, qty: 0 }); const im = [{ from: '2026-09-01', to: '2026-11-30' }]; expect(finecoRegular([m('2026-11-20', -9000, 'pensione'), m('2026-10-20', -9000, 'pensione'), m('2026-11-05', -600, 'costo')], im)).toEqual({ pension: 9000, costs: 203 }); expect(finecoRegular([m('2026-09-02', -9000, 'pensione')], im).pension).toBe(0); expect(finecoRegular([], [])).toEqual({ pension: 0, costs: 0 }); });
 });
 describe('nessuna uscita di dati', () => {
   const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(d + '/' + f.name) : [d + '/' + f.name]));
