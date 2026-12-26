@@ -1,4 +1,4 @@
-# Controlla solo se alcune fonti pubbliche sono leggibili. Nessun dato personale, nessuna scrittura.
+# Prova della raccolta. Nessun dato personale, nessuna scrittura.
 name: Prova fonti pubbliche
 on: { push: { branches: [prova-radar] } }
 permissions: {}
@@ -7,13 +7,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: prova
-        run: |
-          g(){ curl -sL -m 20 -A 'AnalisiMov/1.0 (+https://github.com/NickMae/AnalisiMov)' "$1"; }
-          g https://www.dwavequantum.com/company/newsroom/ > d; grep -oE 'href="[^"]*"' d | grep -iE 'news|press|release' | sort | uniq -c | head -30 | sed 's/^/DW /'
-          grep -oE '.{300}(December|November) [0-9]+, 2026.{300}' d | head -2 | sed 's/^/DT /'
-          g https://www.dwavequantum.com/sitemap.xml | tr '\n' ' ' | grep -oE '<url>.{0,400}</url>' | grep -iE 'newsroom|press' | head -5 | sed 's/^/DS /'
-          g https://www.sanofi.com/en/media-room/press-releases > s; tr '\n' ' ' < s | grep -oE 'id="prlist-[^"]*-heading"[^>]*>.{0,260}' | head -3 | sed 's/^/SN /'
-          tr '\n' ' ' < s | grep -oE '.{300}/en/media-room/press-releases/2026/2026-12-18[^"]*".{100}' | head -1 | sed 's/^/SL /'
-          g https://www.prnewswire.com/news/eli-lilly-and-company/ > p; tr '\n' ' ' < p | grep -oE '.{250}href="/news-releases/[a-z0-9-]+-[0-9]{9}\.html".{350}' | head -2 | sed 's/^/PR /'
-          g https://www.prnewswire.com/news/abbott/ > a; tr '\n' ' ' < a | grep -oE 'href="/news-releases/[a-z0-9-]+-[0-9]{9}\.html"' | head -4 | sed 's/^/PA /'
+        run: node fonti.mjs radar.json && node -e "const f=JSON.parse(require('fs').readFileSync('radar.json'));for(const x of f.items)if(['ABT','SNY','QBTS','LLY'].some(k=>x.a.includes(k)))console.log('NEWS',x.d,x.a.join(),x.s,x.t.slice(0,110))"
