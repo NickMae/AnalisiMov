@@ -7,7 +7,7 @@ export interface News { date: string; side: 'pro' | 'contro' | 'misto'; text: st
 export interface Dossier { isin: string; name: string; match: string; date: string; checked: boolean; ter?: number; good: string[]; bad: string[]; watch: string[]; ask: string; sources: string[]; events: News[]; sell: string[]; buy: string[] }
 /** Regole scritte dall'utente per un titolo. */
 export interface Rule1 { isin?: string; target?: number; again?: 'si' | 'no' | 'forse'; why?: string }
-export interface Proposal { kind: 'esci' | 'riduci' | 'aumenta' | 'decidi' | 'tieni'; head: string; why: string; cents: number; qty: number; tax: number }
+export interface Proposal { kind: 'esci' | 'riduci' | 'aumenta' | 'decidi' | 'tieni'; head: string; why: string; cents: number; qty: number }
 
 /** Cifra di controllo ISO 6166. */
 export function validIsin(s: string): boolean {
@@ -30,15 +30,18 @@ const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 /** Per ISIN quando l'utente l'ha confermato, altrimenti per nome: in quel caso l'ISIN resta da confermare. */
 export const dossierFor = (name: string, isin: string | undefined, l: Dossier[]) => (isin ? l.find((d) => d.isin === isin) : l.find((d) => norm(name).startsWith(norm(d.match)))) ?? null;
 
+/** Scostamento detto in due modi, che altrimenti si confondono: punti percentuali e percentuale dell'obiettivo. */
+export const gap = (now: number, target: number) => { const d = now - target; const f = (x: number, n: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(n).replace('.', ',')}`; return `${f(d, 1)} punti${target > 0 ? `, ${f((d / target) * 100, 0)}% rispetto all'obiettivo` : ''}`; };
+
 /** Traduce in un'azione le regole dell'utente. Senza regole non propone acquisti o vendite. */
 export function propose(r: Row, rule: Rule1, total: number, notes: Tip[]): Proposal {
-  const none = { cents: 0, qty: 0, tax: 0 }; const v = r.value; const units = Number(r.qty.replace(/\./g, '').replace(',', '.')); const p = (n: number) => n.toFixed(1).replace('.', ',') + '%';
-  const size = (c: number, sell: boolean) => { const cents = Math.round(c); const qty = v && units ? (cents / v) * units : 0; return { cents, qty, tax: sell && v && r.gain > 0 ? Math.round(cents * (r.gain / v) * 0.26) : 0 }; };
-  if (rule.again === 'no') return { kind: 'esci', head: 'Valuta l’uscita', why: 'Hai risposto che oggi non lo ricompreresti. Tenerlo è una scelta quanto comprarlo: se resta, scrivi perché.', ...(v ? size(v, true) : none) };
+  const none = { cents: 0, qty: 0 }; const v = r.value; const units = Number(r.qty.replace(/\./g, '').replace(',', '.')); const p = (n: number) => n.toFixed(1).replace('.', ',') + '%';
+  const size = (c: number) => { const cents = Math.round(c); const qty = v && units ? (cents / v) * units : 0; return { cents, qty }; };
+  if (rule.again === 'no') return { kind: 'esci', head: 'Valuta l’uscita', why: 'Hai risposto che oggi non lo ricompreresti. Tenerlo è una scelta quanto comprarlo: se resta, scrivi perché.', ...(v ? size(v) : none) };
   if (rule.target !== undefined && v !== null && total > 0) {
     const goal = (rule.target / 100) * total; const band = Math.max(1, rule.target * 0.25);
-    if (r.w > rule.target + band) return { kind: 'riduci', head: rule.target === 0 ? 'Valuta l’uscita' : 'Riduci per tornare al tuo peso', why: `Pesa il ${p(r.w)}, tu vuoi il ${p(rule.target)} con uno scarto di ${p(band)}.`, ...size(v - goal, true) };
-    if (r.w < rule.target - band) return { kind: 'aumenta', head: 'Aumenta per arrivare al tuo peso', why: `Pesa il ${p(r.w)}, tu vuoi il ${p(rule.target)} con uno scarto di ${p(band)}. Meglio con nuovi versamenti che vendendo altro.`, ...size(goal - v, false) };
+    if (r.w > rule.target + band) return { kind: 'riduci', head: rule.target === 0 ? 'Valuta l’uscita' : 'Riduci per tornare al tuo peso', why: `Pesa il ${p(r.w)}, tu vuoi il ${p(rule.target)}: ${gap(r.w, rule.target)}, oltre lo scarto ammesso di ${band.toFixed(1).replace('.', ',')} punti.`, ...size(v - goal) };
+    if (r.w < rule.target - band) return { kind: 'aumenta', head: 'Aumenta per arrivare al tuo peso', why: `Pesa il ${p(r.w)}, tu vuoi il ${p(rule.target)}: ${gap(r.w, rule.target)}, oltre lo scarto ammesso di ${band.toFixed(1).replace('.', ',')} punti. Meglio con nuovi versamenti che vendendo altro.`, ...size(goal - v) };
     return { kind: 'tieni', head: 'Tieni, sei sul tuo peso', why: `Pesa il ${p(r.w)}, dentro lo scarto intorno al ${p(rule.target)}.`, ...none };
   }
   return { kind: 'decidi', head: 'Da decidere', why: notes.length ? notes.map((n) => n.title + '.').join(' ') + ' Scrivi quanto vuoi che pesi.' : 'Non hai scritto quanto vuoi che pesi: senza una tua regola non propongo di comprare o vendere.', ...none };

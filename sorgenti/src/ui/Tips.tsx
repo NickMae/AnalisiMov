@@ -5,6 +5,8 @@ import { day, euro, parseCents, today } from '../core/money';
 import { resetAdvice, saveSetting } from '../core/store';
 import { isFund, JAR } from '../core/wealth';
 import { pacsOf } from './Pacs';
+import { cashOf, Floor, floorOf, plannedOf } from './Forecast';
+import { scen } from '../core/whatif';
 import { Proposals } from './Proposals';
 import { CanI, Cover } from './Cover';
 import { Amt, Empty, Seg, Sheet, type View } from './kit';
@@ -14,7 +16,7 @@ const hidden = (d: Data) => (d.settings.get('visti') as Record<string, string> |
 const verdicts = (d: Data) => (d.settings.get('esame') as Record<string, 'tengo' | 'taglio'> | undefined) ?? {};
 export function adviceInput(d: Data): Input | null {
   if (!d.asOf && !d.holdings.rows.length) return null;
-  return { items: d.items, cats: d.cats, rec: d.rec, alerts: d.alerts, full: d.full, asOf: d.asOf ?? today(), account: d.cc, jar: d.lines.find((l) => l.id === JAR)?.cents ?? 0, finCash: d.fineco.cash ?? 0, hasFineco: d.finIds.some((id) => !isFund(id) && d.each.get(id)?.cents != null), rows: d.holdings.rows, total: d.holdings.total, months: (d.settings.get('riserva') as number | undefined) ?? 3, rates: (d.settings.get('tasso') as Rates | undefined) ?? RATES, verdict: verdicts(d), choice: d.settings.get('mesianomali') as Input['choice'], euro, now: today(), pacs: pacsOf(d), cashOf: (a) => isFund(a) ? null : d.each.get(a)?.cash ?? null, nameOf: (a) => d.names.get(a) ?? 'Conto Fineco' };
+  return { items: d.items, cats: d.cats, rec: d.rec, alerts: d.alerts, full: d.full, asOf: d.asOf ?? today(), account: d.cc, jar: d.lines.find((l) => l.id === JAR)?.cents ?? 0, finCash: cashOf(d).cents, floor: floorOf(d), planned: plannedOf(d), goals: sum(d.goals.filter((g) => g.date > today()).map((g) => g.have)), cashOut: cashOf(d).out.map((o) => ({ name: d.names.get(o.id) ?? 'Fineco', why: o.why })), stress: scen(d.settings.get('scenari') as never).severo, hasFineco: d.finIds.some((id) => !isFund(id) && d.each.get(id)?.cents != null), rows: d.holdings.rows, total: d.holdings.total, months: (d.settings.get('riserva') as number | undefined) ?? 3, rates: (d.settings.get('tasso') as Rates | undefined) ?? RATES, verdict: verdicts(d), choice: d.settings.get('mesianomali') as Input['choice'], euro, now: today(), pacs: pacsOf(d), cashOf: (a) => isFund(a) ? null : d.each.get(a)?.cash ?? null, nameOf: (a) => d.names.get(a) ?? 'Conto Fineco' };
 }
 /** Consigli attivi: quelli messi da parte tornano dopo 90 giorni. */
 export function activeTips(d: Data): Tip[] { const x = adviceInput(d); if (!x) return []; const h = hidden(d); const now = Date.now(); return tips(x).filter((t) => !(h[t.id] && now - Date.parse(h[t.id]) < 90 * 86400000)); }
@@ -29,7 +31,7 @@ export function Advice(v: View & { go: (t: string) => void }) {
   return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', proposte: 'Proposte', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'proposte' ? <Proposals {...v} x={x} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
 }
 function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) => void }) {
-  const list = activeTips(data); const [set, setSet] = useState(false); const [again, setAgain] = useState(false); const [msg, setMsg] = useState('');
+  const list = activeTips(data); const [set, setSet] = useState(false); const [floor, setFloor] = useState(false); const [again, setAgain] = useState(false); const [msg, setMsg] = useState('');
   const year = sum(list.map((t) => t.year)); const judge = data.rec.filter((r) => r.active && r.cents < 0 && r.cat !== 'casa'); const v = verdicts(data); const open = judge.filter((r) => !v[r.id]); const out = monthlyOut(x);
   const vote = async (id: string, k: 'tengo' | 'taglio' | null) => { const n = { ...v }; if (k) n[id] = k; else delete n[id]; await saveSetting(db, 'esame', n); await refresh(); };
   return <>
@@ -40,8 +42,9 @@ function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) =
     {!list.length && <p className="msg">Nessun consiglio aperto. Con più mesi di movimenti ne compariranno altri.</p>}
     {judge.length > 0 && <section className="card"><h2>{open.length ? 'Ti serve ancora?' : 'Pagamenti ricorrenti valutati'}</h2><p className="note">Rispondi una volta: quelli da tagliare entrano nel conto del risparmio.</p>{judge.map((r) => <div className="ask" key={r.id}><div className="row"><span>{r.label}<small>{r.cadence}{v[r.id] ? `, ${v[r.id] === 'tengo' ? 'lo tieni' : 'da tagliare'}` : ''}</small></span><strong><Amt c={-r.monthly * 12} /> /anno</strong></div>{v[r.id] ? <button className="plain" onClick={() => vote(r.id, null)}>Cambia risposta</button> : <div className="two"><button className="second" onClick={() => vote(r.id, 'tengo')}>Sì, lo tengo</button><button className="second" onClick={() => vote(r.id, 'taglio')}>No, da tagliare</button></div>}</div>)}</section>}
     <section className="card"><h2>Ricomincia</h2><p>I consigli si ricalcolano da soli a ogni nuovo dato. Se vuoi, puoi cancellare le tue risposte e ripartire da zero.</p><button className="second" onClick={() => setAgain(true)}>Rigenera i consigli da zero</button>{msg && <p className="msg" role="status">{msg}</p>}</section>
-    <section className="card"><h2>Le tue ipotesi</h2><div className="row"><span>Riserva per imprevisti<small>{out > 0 ? <>{x.months} mesi, <Amt c={Math.round(out * x.months)} /></> : `${x.months} mesi di spese`}</small></span><button className="plain" onClick={() => setSet(true)}>Modifica</button></div><div className="row"><span>Rendimento netto di un deposito<small>{x.rates.label}</small></span><strong>{x.rates.net.toLocaleString('it-IT')}%</strong></div></section>
-    <p className="note">Osservazioni calcolate sui tuoi dati, non consulenza finanziaria o fiscale. Tassi e regole sono di dicembre 2026: l'app è offline e non li aggiorna da sola.</p>
+    <section className="card"><h2>Le tue ipotesi</h2><div className="row"><span>Riserva per imprevisti<small>{out > 0 ? <>{x.months} mesi, <Amt c={Math.round(out * x.months)} /></> : `${x.months} mesi di spese`}</small></span><button className="plain" onClick={() => setSet(true)}>Modifica</button></div><div className="row"><span>Soglia minima di liquidità<small>vale se supera i mesi di riserva</small></span><button className="plain" onClick={() => setFloor(true)}>{x.floor ? <Amt c={x.floor} /> : 'Imposta'}</button></div>{!!x.planned && <div className="row"><span>Spese previste entro un anno<small>da Simula, Eventi previsti</small></span><strong><Amt c={x.planned} /></strong></div>}{!!x.goals && <div className="row"><span>Già destinati a obiettivi</span><strong><Amt c={x.goals} /></strong></div>}{x.cashOut?.map((o) => <p className="msg bad" key={o.name}>Non conto la liquidità di {o.name}: {o.why}.</p>)}<div className="row"><span>Rendimento netto di un deposito<small>{x.rates.label}</small></span><strong>{x.rates.net.toLocaleString('it-IT')}%</strong></div></section>
+    <p className="note">Osservazioni calcolate sui tuoi dati, non consulenza finanziaria o fiscale. Tassi e regole sono di dicembre 2026 e non si aggiornano da soli.</p>
+    {floor && <Floor now={x.floor ?? 0} close={() => setFloor(false)} save={async (c) => { await saveSetting(db, 'soglia', c || undefined); await refresh(); setFloor(false); }} />}
     {again && <Again db={db} data={data} refresh={refresh} close={() => setAgain(false)} done={() => { setMsg('Fatto: consigli ricalcolati da zero.'); }} />}{set && <Assume db={db} data={data} refresh={refresh} x={x} close={() => setSet(false)} />}</>;
 }
 function Pension() {

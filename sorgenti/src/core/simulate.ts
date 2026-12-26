@@ -24,8 +24,8 @@ export interface Why { name: string; extra: number }
 export interface MonthView { ym: string; in: number; out: number; oddIn: boolean; oddOut: boolean; auto: { in: boolean; out: boolean }; why: Why[]; top: { label: string; cents: number }[] }
 export type Choice = Record<string, boolean>;
 /** Classifica i mesi completi. `choice` ("out:2026-10") sono le correzioni dell'utente e vincono sempre. */
-export function reviewMonths(items: Item[], cats: Category[], full: string[], choice: Choice): MonthView[] {
-  const list = full.slice(-12); const t = list.map((ym) => ({ ym, l: inMonth(items, ym).filter((i) => !i.inner), ...totals(inMonth(items, ym), cats) })); const dOut = densest(t.map((x) => x.out)), dIn = densest(t.map((x) => x.in));
+export function reviewMonths(items: Item[], cats: Category[], full: string[], choice: Choice, last = 12): MonthView[] {
+  const list = full.slice(-last); const t = list.map((ym) => ({ ym, l: inMonth(items, ym).filter((i) => !i.inner), ...totals(inMonth(items, ym), cats) })); const dOut = densest(t.map((x) => x.out)), dIn = densest(t.map((x) => x.in));
   const rows = t.map((x) => { const auto = { in: !!dIn && (isHigh(x.in, dIn) || isLow(x.in, dIn)), out: !!dOut && isHigh(x.out, dOut) }; return { x, auto, oddIn: choice['in:' + x.ym] ?? auto.in, oddOut: choice['out:' + x.ym] ?? auto.out }; });
   const spend = cats.filter((c) => c.group === 'spesa'); const of = (l: Item[], id: string) => -sum(l.filter((i) => i.cat === id).map((i) => i.cents)); const calm = rows.filter((r) => !r.oddOut);
   return rows.map(({ x, auto, oddIn, oddOut }) => ({ ym: x.ym, in: x.in, out: x.out, oddIn, oddOut, auto,

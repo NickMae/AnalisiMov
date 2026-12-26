@@ -1,7 +1,8 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { CATALOG, type Asset } from './catalog';
+import { parseFeed, type Feed } from './feed';
 
-/** Unico punto dell'app che parla con l'esterno. Puo' chiedere solo voci dell'elenco pubblico: nessun parametro proviene dai dati dell'utente, tranne la sua chiave. */
+/** Unico punto dell'app che scarica informazioni pubbliche. Puo' chiedere solo voci dell'elenco pubblico: nessun parametro proviene dai dati dell'utente, tranne la sua chiave. */
 export const HOST = 'https://www.alphavantage.co';
 export const DAILY = 25;
 export interface Series { id: string; sym: string; same: boolean; cur: 'EUR' | 'USD'; at: string; d: string[]; c: number[]; last: number; lastDate: string }
@@ -54,6 +55,11 @@ export async function todo(m: MarketDB): Promise<{ kind: 'fx' | 'price' | 'news'
   const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= 5).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= 4).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
   // Due prezzi ogni notizia: i segnali vengono prima, ma le notizie non aspettano la fine dell'elenco.
   const mix: { kind: 'price' | 'news'; a: Asset }[] = []; while (p.length || w.length) mix.push(...p.splice(0, 2), ...w.splice(0, 1)); return [...(age(fx?.at) >= 3 ? [{ kind: 'fx' as const }] : []), ...mix];
+}
+/** File unico delle notizie, sullo stesso indirizzo dell'app: la richiesta non contiene nulla e non passa da altri siti. */
+export async function news(m: MarketDB, force = false): Promise<Feed | null> {
+  const old = (await m.state.get('notizie'))?.value as { got: string; feed: Feed } | undefined; if (!force && old && age(old.got) < 3 / 24) return old.feed;
+  try { const r = await fetch('./radar.json', { cache: 'no-store', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw 0; const feed = parseFeed(await r.json()); await m.state.put({ key: 'notizie', value: { got: new Date().toISOString(), feed } }); return feed; } catch { return old?.feed ?? null; }
 }
 let running = false;
 export async function update(m: MarketDB, key: string, tell: (p: Progress) => void, pause = 1500): Promise<Progress> {

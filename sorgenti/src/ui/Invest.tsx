@@ -1,21 +1,22 @@
-import { isFund } from '../core/wealth';
 import { useState } from 'react';
 import { sum } from '../core/dates';
-import { linked, xirr, type Op, type OpType } from '../core/engine';
+import { xirr, type Op, type OpType } from '../core/engine';
 import { CLASSES, effective, NONE, terCost, type Row } from '../core/invest';
 import { day, parseCents, today } from '../core/money';
 import { drop, saveInstrument, saveOp } from '../core/store';
 import { Pacs } from './Pacs';
+import { Performance } from './Perf';
+import type { Feed } from '../core/feed';
 import { Amt, Empty, Line, Meter, pct, Seg, Sheet, type View } from './kit';
 
 export interface OpSeed { name: string; date: string; cents: number; fee: number; qty?: number }
 type Tab = 'titoli' | 'pac' | 'rendimento' | 'operazioni';
-export function Invest(v: View & { go: (t: string) => void }) {
+export function Invest(v: View & { go: (t: string) => void; feed: Feed | null }) {
   const { data } = v; const [tab, setTab] = useState<Tab>('titoli'); const [open, setOpen] = useState<Row | null>(null); const [seed, setSeed] = useState<OpSeed | null>(null);
   return <><h1>Investimenti</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ titoli: 'Titoli', pac: 'PAC', rendimento: 'Resa', operazioni: 'Operazioni' }} />
     {tab === 'titoli' && (data.folio ? <><Titles {...v} open={setOpen} /><button onClick={() => v.go('analisi')}>Analizza il portafoglio</button></> : <Empty title="Nessun titolo"><p>Aggiungi gli screenshot di Portafoglio, Sintesi dell'app Fineco.</p><button onClick={() => v.go('importa')}>Importa</button></Empty>)}
     {tab === 'pac' && <Pacs {...v} register={setSeed} />}{seed && <OpSheet {...v} seed={seed} close={() => setSeed(null)} />}
-    {tab === 'rendimento' && <Returns {...v} />}{tab === 'operazioni' && <Ops {...v} />}
+    {tab === 'rendimento' && <Performance data={data} feed={v.feed} go={v.go} />}{tab === 'operazioni' && <Ops {...v} />}
     {open && <TitleSheet {...v} r={open} close={() => setOpen(null)} />}</>;
 }
 function Titles({ data, open }: View & { open: (r: Row) => void }) {
@@ -38,19 +39,6 @@ function TitleSheet({ db, data, refresh, r, close }: View & { r: Row; close: () 
     <label className="field">TER annuo %<input id="ter" inputMode="decimal" placeholder="0,22" value={ter} onChange={(e) => setTer(e.target.value)} /></label>{err && <p className="msg bad">{err}</p>}<button onClick={save}>Salva</button>
     {p && <><h3>Dalle tue operazioni</h3><div className="row"><span>Quote</span><strong>{p.qty.toLocaleString('it-IT')}</strong></div><div className="row"><span>Realizzato</span><strong><Amt c={p.realised} /></strong></div><div className="row"><span>Dividendi e cedole</span><strong><Amt c={p.dividends} /></strong></div></>}
     {hist.length > 1 && <><h3>Guadagno nel tempo</h3>{hist.map((x) => <div className="row" key={x.d + (x.a ?? '')}><span>{day(x.d)}<small>{x.h!.qty ? `${x.h!.qty} quote` : ''}{data.current.length > 1 ? `, ${data.names.get(x.a ?? data.finIds[0])}` : ''}</small></span><strong><Amt c={x.h!.gainCents} /></strong></div>)}</>}</Sheet>;
-}
-function Returns({ data, go }: View & { go: (t: string) => void }) {
-  // Il fondo pensione resta fuori: i suoi versamenti non passano dai file.
-  const s = data.finecoSeries.map((p) => ({ d: p.d, v: p.v - p.pension })); const own = data.items.filter((i) => i.toFineco || (data.finIds.some(isFund) && i.cat === 'investimenti' && i.kind !== 'salvadanaio')).map((i) => ({ date: i.date, cents: -i.cents })); const maybe = data.items.filter((i) => i.kind === 'bonifico' && !i.inner).length;
-  const a = s[0], b = s.at(-1); const inside = a && b ? own.filter((f) => f.date > a.d && f.date <= b.d) : []; const span = a && b ? (Date.parse(b.d) - Date.parse(a.d)) / 86400000 : 0;
-  const r = s.length > 1 ? linked(s, own) : null; const x = r ? xirr([{ date: a.d, cents: -a.v }, ...inside.map((f) => ({ date: f.date, cents: -f.cents })), { date: b!.d, cents: b!.v }]) : null; const put = sum(inside.map((f) => f.cents));
-  return <>{r && a && b ? <section className="card"><small>Fineco{data.fineco.pension ? ', senza fondo pensione,' : ''} dal {day(a.d)} al {day(b.d)}</small><div className="big">{pct(r.rate * 100, 2)}</div><p className="note">{r.exact ? 'Rendimento del periodo (TWR): nessun versamento tra un valore e l’altro.' : 'Rendimento del periodo stimato (Dietz modificato): il valore esatto alla data dei versamenti non è noto.'}</p>
-      <div className="row"><span>Valore iniziale</span><strong><Amt c={a.v} /></strong></div><div className="row"><span>Versato nel periodo</span><strong><Amt c={put} /></strong></div><div className="row"><span>Valore finale</span><strong><Amt c={b.v} /></strong></div><div className="row"><span>Guadagno del periodo</span><strong className={b.v - a.v - put < 0 ? 'down' : 'up'}><Amt c={b.v - a.v - put} sign /></strong></div>
-      <div className="row"><span>Rendimento annuo sui tuoi soldi<small>XIRR, tiene conto delle date dei versamenti</small></span><strong>{span < 90 ? 'dopo 3 mesi' : x === null ? 'non calcolabile' : pct(x * 100, 2)}</strong></div>{span < 90 && <p className="note">Annualizzare pochi giorni darebbe un numero senza senso.</p>}</section>
-    : <Empty title="Serve un secondo valore"><p>Il rendimento nel tempo si misura tra due valori di Fineco in date diverse. {a ? `Il primo è del ${day(a.d)}.` : ''} Aggiorna gli screenshot e il saldo una volta al mese e comparirà qui.</p></Empty>}
-    {data.folio && <section className="card"><h2>Guadagno sul carico</h2><div className="big">{pct((data.folio.gain / (data.folio.value - data.folio.gain)) * 100, 2)}</div><p className="note">Quello mostrato da Fineco. Non dice in quanto tempo è maturato e non comprende titoli già venduti o dividendi.</p></section>}
-    <section className="card"><h2>Versamenti verso Fineco</h2><p>{own.length ? <>{own.length} riconosciuti, per <Amt c={sum(own.map((o) => o.cents))} />.</> : 'Nessuno indicato.'} {maybe > 0 && `${maybe} bonifici in uscita non sono assegnati: se alcuni sono verso Fineco, toccali in Spese, Movimenti e indicalo. Senza, il rendimento risulta sbagliato.`}</p>{maybe > 0 && <button className="second" onClick={() => go('spese')}>Vai ai movimenti</button>}</section>
-    <p className="note">Misure economiche, non fiscali. Non servono per la dichiarazione dei redditi: imposte e zainetto fiscale li calcola la banca.</p></>;
 }
 const TYPES: Record<OpType, string> = { apertura: 'Posizione iniziale', acquisto: 'Acquisto', vendita: 'Vendita', dividendo: 'Dividendo o cedola', commissione: 'Commissione', imposta: 'Imposta trattenuta', frazionamento: 'Frazionamento' };
 function Ops({ db, data, refresh, go }: View & { go: (t: string) => void }) {

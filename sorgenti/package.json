@@ -1,12 +1,13 @@
 {
   "name": "finanze-prova-tecnica",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Prova tecnica: PWA locale, IndexedDB, lettura Excel, backup cifrato",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build && node scripts/sw.mjs",
-    "e2e": "node test/e2e4.mjs"
+    "e2e": "node test/e2e4.mjs",
+    "fonti": "rolldown scripts/fonti.ts --platform node --format esm -o raccolta/fonti.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",

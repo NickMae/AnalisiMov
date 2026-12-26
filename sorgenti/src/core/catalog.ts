@@ -21,3 +21,9 @@ export const CATALOG: Asset[] = [
   one('JPM', 'JPMorgan', /jpmorgan chase|^jpm/i), one('V', 'Visa', /^visa/i), one('KO', 'Coca-Cola', /coca/i), one('PG', 'Procter & Gamble', /procter/i), one('XOM', 'Exxon Mobil', /exxon/i), one('E', 'Eni', /^eni\b/i, like('E')), one('RACE', 'Ferrari', /ferrari/i, like('RACE')), one('STLA', 'Stellantis', /stellantis/i, like('STLA'))];
 /** Prima corrispondenza nell'elenco: le voci piu' specifiche hanno espressioni che escludono le altre. */
 export const assetFor = (name: string) => CATALOG.find((a) => a.match.test(name)) ?? null;
+/** Settore, Paese della sede e valuta di quotazione principale: fatti pubblici, solo per le azioni dell'elenco. */
+export interface Facts { s: string; c: string; y: string }
+const U = 'Stati Uniti', T = 'Tecnologia', H = 'Salute', D = 'Industria', C = 'Comunicazioni'; const us1 = (s: string): Facts => ({ s, c: U, y: 'USD' }); const eu1 = (s: string, c: string): Facts => ({ s, c, y: 'EUR' });
+const FACTS: Record<string, Facts> = { ABT: us1(H), SNY: eu1(H, 'Francia'), QBTS: us1(T), IONQ: us1(T), RGTI: us1(T), IBM: us1(T), AAPL: us1(T), MSFT: us1(T), NVDA: us1(T), GOOGL: us1(C), AMZN: us1('Consumi ciclici'), META: us1(C), TSM: { s: T, c: 'Taiwan', y: 'TWD' }, ASML: eu1(T, 'Paesi Bassi'), JNJ: us1(H), PFE: us1(H), MRK: us1(H), NVO: { s: H, c: 'Danimarca', y: 'DKK' }, LLY: us1(H), LMT: us1(D), RTX: us1(D), JPM: us1('Finanza'), V: us1('Finanza'), KO: us1('Consumi di base'), PG: us1('Consumi di base'), XOM: us1('Energia'), E: eu1('Energia', 'Italia'), RACE: eu1('Consumi ciclici', 'Italia'), STLA: eu1('Consumi ciclici', 'Paesi Bassi') };
+/** Null per ETF e titoli fuori elenco: nessuna classificazione inventata. */
+export const factsFor = (name: string): Facts | null => { const a = assetFor(name); return a && a.news ? FACTS[a.id] ?? null : null; };

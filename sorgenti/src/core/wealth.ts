@@ -91,3 +91,13 @@ export function month(o: Outcome, ym: string) {
   const s = (f: (m: Outcome['active'][number]) => boolean) => l.filter(f).reduce((a, m) => a + m.cents, 0);
   return { out: -s((m) => !inner(m) && m.cents < 0), in: s((m) => !inner(m) && m.cents > 0), moved: -s(inner), count: l.length };
 }
+/**
+ * Liquidita' Fineco davvero disponibile. Il totale comprende titoli e fondo pensione: se uno dei due non e' noto, la differenza non e' liquidita'
+ * e il conto resta fuori, con il motivo.
+ */
+export function sureCash(ids: string[], each: Map<string, Fineco>, snaps: Snapshot[], pays: (id: string) => boolean): { cents: number; out: { id: string; why: string }[] } {
+  const out: { id: string; why: string }[] = []; let cents = 0;
+  for (const id of ids) { const f = each.get(id); if (!f || f.cents === null) continue; const p = portfolio(snaps.find((s) => (s.account ?? FINECO) === id));
+    if (f.titles === null) out.push({ id, why: 'il totale comprende i titoli, che non ho' }); else if (f.cash === null) { if (f.low) out.push({ id, why: 'il totale scritto è più basso dei titoli' }); } else if (f.pension === null && pays(id)) out.push({ id, why: 'versi al fondo pensione ma non hai scritto quanto vale' }); else if (p && p.missing > 0) out.push({ id, why: 'alcuni titoli non hanno un valore' }); else cents += Math.max(0, f.cash); }
+  return { cents, out };
+}

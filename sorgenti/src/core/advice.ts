@@ -13,15 +13,19 @@ export interface Rates { net: number; label: string }
 /** Rendimento netto di un deposito vincolato a 12 mesi rilevato a dicembre 2026 (4% lordo, dopo ritenuta e bollo). Modificabile nell'app. */
 export const RATES: Rates = { net: 2.76, label: 'dicembre 2026' };
 export const PENSION_MAX = 530000;
-export interface Input { items: Item[]; cats: Category[]; rec: Recurring[]; alerts: Alert[]; full: string[]; asOf: string; now: string; account: Point[]; jar: number; finCash: number; hasFineco: boolean; rows: Row[]; total: number; months: number; rates: Rates; verdict: Record<string, 'tengo' | 'taglio'>; euro: (c: number) => string; pacs: Pac[]; cashOf: (account: string) => number | null; nameOf: (account: string) => string; choice?: Choice }
+export interface Input { items: Item[]; cats: Category[]; rec: Recurring[]; alerts: Alert[]; full: string[]; asOf: string; now: string; account: Point[]; jar: number; finCash: number; hasFineco: boolean; rows: Row[]; total: number; months: number; rates: Rates; verdict: Record<string, 'tengo' | 'taglio'>; euro: (c: number) => string; pacs: Pac[]; cashOf: (account: string) => number | null; nameOf: (account: string) => string; choice?: Choice;
+  /** Soglia minima scritta dall'utente, spese previste nei prossimi 12 mesi, somme gia' destinate a obiettivi. */
+  floor?: number; planned?: number; goals?: number; cashOut?: { name: string; why: string }[]; stress?: Record<string, number> }
 
 const avg = (x: number[]) => (x.length ? sum(x) / x.length : 0);
 /** Uscite di un mese normale: i mesi straordinari non contano. */
 export const monthlyOut = (i: Pick<Input, 'items' | 'cats' | 'full' | 'choice'>) => usual(i)?.out ?? avg(i.full.slice(-6).map((m) => totals(inMonth(i.items, m), i.cats).out));
 /** Liquidita' prudente: il minimo degli ultimi 60 giorni sui conti, piu' salvadanaio e liquidita' Fineco. */
-export function reserve(x: Pick<Input, 'items' | 'cats' | 'full' | 'choice' | 'account' | 'asOf' | 'jar' | 'finCash' | 'months'>) {
+export function reserve(x: Pick<Input, 'items' | 'cats' | 'full' | 'choice' | 'account' | 'asOf' | 'jar' | 'finCash' | 'months' | 'floor' | 'planned' | 'goals'>) {
   const recent = x.account.filter((p) => p.d >= addDays(x.asOf, -60)); const floor = recent.length ? Math.max(0, Math.min(...recent.map((p) => p.v))) : 0; const out = monthlyOut(x);
-  return { known: recent.length > 0 && out > 0, liquid: floor + Math.max(0, x.jar) + Math.max(0, x.finCash), cushion: out * x.months, out };
+  const liquid = floor + Math.max(0, x.jar) + Math.max(0, x.finCash); const cushion = Math.max(out * x.months, x.floor ?? 0); const booked = Math.max(0, x.planned ?? 0) + Math.max(0, x.goals ?? 0);
+  // Superare i mesi di riserva non basta: spese previste e obiettivi hanno gia' un uso.
+  return { known: recent.length > 0 && out > 0, liquid, cushion, out, booked, free: liquid - cushion - booked, parts: { account: floor, jar: Math.max(0, x.jar), fineco: Math.max(0, x.finCash) } };
 }
 /** Quanto resta in media ogni mese, negli ultimi mesi completi. Null con meno di tre mesi. */
 export const monthlyLeft = (x: Pick<Input, 'items' | 'cats' | 'full' | 'choice'>) => { const u = x.full.length >= 3 ? usual(x) : null; if (u) return { left: u.net, in: u.in }; const t = x.full.slice(-6).map((m) => totals(inMonth(x.items, m), x.cats)); return t.length < 3 ? null : { left: avg(t.map((k) => k.in - k.out)), in: avg(t.map((k) => k.in)) }; };
@@ -38,10 +42,10 @@ export function tips(x: Input): Tip[] {
   const fees = items.filter(isFee); const fy = yearly(fees, x.full); const n = fees.filter((i) => x.full.slice(-12).includes(i.date.slice(0, 7))).length;
   if (fy >= 600) { const plan = fees.filter((i) => /canone|tenuta/i.test(i.label)); const py = yearly(plan, x.full); out.push({ id: 'commissioni', area: 'risparmio', title: 'Smetti di pagare la banca per i pagamenti', why: `${n} addebiti tra commissioni e canoni nei mesi completi più recenti, pari a ${euro(fy)} all'anno${py ? `, di cui ${euro(py)} di canone` : ''}.`, todo: x.hasFineco ? 'Hai già un conto Fineco: verifica nel suo foglio informativo se bonifici e addebiti diretti sono gratuiti, poi sposta lì utenze e bonifici. Se resta solo il canone Intesa, chiedi un piano più leggero.' : 'Chiedi un piano più leggero o confronta i conti a canone zero con bonifici e addebiti diretti gratuiti.', year: fy, sure: true }); }
   // Liquidita' ferma
-  const { liquid, cushion } = reserve(x);
+  const { liquid, cushion, booked, free } = reserve(x);
   if (out1 > 0 && x.account.length) {
-    const idle = Math.floor((liquid - cushion) / 10000) * 10000; const have = liquid / out1;
-    if (idle >= 100000) out.push({ id: 'liquidita', area: 'risparmio', title: `${euro(idle)} fermi che potrebbero rendere`, why: `Negli ultimi 60 giorni la liquidità non è mai scesa sotto ${euro(Math.round(liquid))}. Tolta una riserva di ${x.months} mesi di spese (${euro(Math.round(cushion))}), resta questa parte.`, todo: `Confronta conti deposito, BOT e BTP brevi. Con il ${x.rates.net.toLocaleString('it-IT')}% netto (${x.rates.label}) renderebbero circa ${euro(Math.round((idle * x.rates.net) / 100))} all'anno. Controlla vincolo, svincolo e garanzia fino a 100.000 €.`, year: Math.round((idle * x.rates.net) / 100), sure: false });
+    const idle = Math.floor(free / 10000) * 10000; const have = liquid / out1;
+    if (idle >= 100000) out.push({ id: 'liquidita', area: 'risparmio', title: `${euro(idle)} fermi che potrebbero rendere`, why: `Negli ultimi 60 giorni la liquidità non è mai scesa sotto ${euro(Math.round(liquid))}. Tolta la riserva (${euro(Math.round(cushion))})${booked ? ` e ${euro(booked)} già destinati a spese previste e obiettivi` : ''}, resta questa parte.`, todo: `Se nei prossimi mesi non prevedi altre spese, confronta conti deposito, BOT e BTP brevi. Con il ${x.rates.net.toLocaleString('it-IT')}% netto (${x.rates.label}) renderebbero circa ${euro(Math.round((idle * x.rates.net) / 100))} all'anno. Controlla vincolo, svincolo e garanzia fino a 100.000 €.`, year: Math.round((idle * x.rates.net) / 100), sure: false });
     else if (have < x.months) out.push({ id: 'riserva', area: 'sicurezza', title: 'Riserva sotto il tuo livello', why: `La liquidità copre ${have.toFixed(1).replace('.', ',')} mesi di spese, tu ne vuoi ${x.months}.`, todo: `Prima di investire altro, porta la riserva a ${euro(Math.round(cushion))}: mancano ${euro(Math.round(cushion - liquid))}.`, year: 0, sure: true });
   }
   // Bollo

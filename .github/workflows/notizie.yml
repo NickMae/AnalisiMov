@@ -1,0 +1,22 @@
+# Raccoglie notizie pubbliche da fonti ufficiali e le salva in radar.json, uguale per tutti.
+# Non riceve e non conosce dati di chi usa l'app. Per fermarla: Actions, Notizie ufficiali, Disable workflow.
+name: Notizie ufficiali
+on:
+  schedule: [{ cron: '23 5,11,16,21 * * *' }]
+  workflow_dispatch:
+permissions: { contents: write, pages: write }
+concurrency: notizie
+jobs:
+  raccolta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node sorgenti/raccolta/fonti.mjs radar.json
+      - run: |
+          git config user.name "notizie"; git config user.email "notizie@users.noreply.github.com"
+          git add radar.json; git diff --cached --quiet && exit 0
+          git commit -qm "Notizie ufficiali aggiornate"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase; done
+      - run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
+        env: { GH_TOKEN: '${{ github.token }}' }
