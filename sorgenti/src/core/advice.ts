@@ -3,6 +3,7 @@ import type { Category, Item } from './categories';
 import { addDays, median, sum } from './dates';
 import type { Point } from './history';
 import type { Row } from './invest';
+import { reviewMonths, usual, type Choice } from './simulate';
 import { status, upcoming, type Pac } from './pac';
 
 export type Area = 'subito' | 'risparmio' | 'portafoglio' | 'sicurezza';
@@ -12,17 +13,18 @@ export interface Rates { net: number; label: string }
 /** Rendimento netto di un deposito vincolato a 12 mesi rilevato a dicembre 2026 (4% lordo, dopo ritenuta e bollo). Modificabile nell'app. */
 export const RATES: Rates = { net: 2.76, label: 'dicembre 2026' };
 export const PENSION_MAX = 530000;
-export interface Input { items: Item[]; cats: Category[]; rec: Recurring[]; alerts: Alert[]; full: string[]; asOf: string; now: string; account: Point[]; jar: number; finCash: number; hasFineco: boolean; rows: Row[]; total: number; months: number; rates: Rates; verdict: Record<string, 'tengo' | 'taglio'>; euro: (c: number) => string; pacs: Pac[]; cashOf: (account: string) => number | null; nameOf: (account: string) => string }
+export interface Input { items: Item[]; cats: Category[]; rec: Recurring[]; alerts: Alert[]; full: string[]; asOf: string; now: string; account: Point[]; jar: number; finCash: number; hasFineco: boolean; rows: Row[]; total: number; months: number; rates: Rates; verdict: Record<string, 'tengo' | 'taglio'>; euro: (c: number) => string; pacs: Pac[]; cashOf: (account: string) => number | null; nameOf: (account: string) => string; choice?: Choice }
 
 const avg = (x: number[]) => (x.length ? sum(x) / x.length : 0);
-export const monthlyOut = (i: Pick<Input, 'items' | 'cats' | 'full'>) => avg(i.full.slice(-6).map((m) => totals(inMonth(i.items, m), i.cats).out));
+/** Uscite di un mese normale: i mesi straordinari non contano. */
+export const monthlyOut = (i: Pick<Input, 'items' | 'cats' | 'full' | 'choice'>) => usual(i)?.out ?? avg(i.full.slice(-6).map((m) => totals(inMonth(i.items, m), i.cats).out));
 /** Liquidita' prudente: il minimo degli ultimi 60 giorni sui conti, piu' salvadanaio e liquidita' Fineco. */
-export function reserve(x: Pick<Input, 'items' | 'cats' | 'full' | 'account' | 'asOf' | 'jar' | 'finCash' | 'months'>) {
+export function reserve(x: Pick<Input, 'items' | 'cats' | 'full' | 'choice' | 'account' | 'asOf' | 'jar' | 'finCash' | 'months'>) {
   const recent = x.account.filter((p) => p.d >= addDays(x.asOf, -60)); const floor = recent.length ? Math.max(0, Math.min(...recent.map((p) => p.v))) : 0; const out = monthlyOut(x);
   return { known: recent.length > 0 && out > 0, liquid: floor + Math.max(0, x.jar) + Math.max(0, x.finCash), cushion: out * x.months, out };
 }
 /** Quanto resta in media ogni mese, negli ultimi mesi completi. Null con meno di tre mesi. */
-export const monthlyLeft = (x: Pick<Input, 'items' | 'cats' | 'full'>) => { const t = x.full.slice(-6).map((m) => totals(inMonth(x.items, m), x.cats)); return t.length < 3 ? null : { left: avg(t.map((k) => k.in - k.out)), in: avg(t.map((k) => k.in)) }; };
+export const monthlyLeft = (x: Pick<Input, 'items' | 'cats' | 'full' | 'choice'>) => { const u = x.full.length >= 3 ? usual(x) : null; if (u) return { left: u.net, in: u.in }; const t = x.full.slice(-6).map((m) => totals(inMonth(x.items, m), x.cats)); return t.length < 3 ? null : { left: avg(t.map((k) => k.in - k.out)), in: avg(t.map((k) => k.in)) }; };
 const isStamp = (i: Item) => /bollo/i.test(i.label + ' ' + i.details);
 const isFee = (i: Item) => i.cents < 0 && !isStamp(i) && (i.kind === 'commissione' || /canone (mensile|conto|xme|carta)|spese (di )?tenuta|commission/i.test(i.label));
 /** Importo annuo dai mesi completi: con meno di 12 mesi si riporta all'anno. */
@@ -53,7 +55,7 @@ export function tips(x: Input): Tip[] {
   // Doppi addebiti
   for (const a of x.alerts.filter((a) => a.kind === 'doppio')) out.push({ id: 'doppio:' + a.key, area: 'subito', title: `Controlla un doppio addebito da ${a.item!.label}`, why: `Due pagamenti da ${euro(-a.item!.cents)} nello stesso giorno.`, todo: 'Se è un errore, chiedi il rimborso all’esercente. Se rifiuta, contesta alla banca.', year: 0, once: -a.item!.cents, sure: false });
   // Categorie in crescita
-  const f = x.full; if (f.length >= 6) {
+  const strange = new Set(reviewMonths(items, x.cats, x.full, x.choice ?? {}).filter((r) => r.oddOut).map((r) => r.ym)); const f = x.full.filter((m) => !strange.has(m)); if (f.length >= 6) {
     const a = f.slice(-3), b = f.slice(-9, -3); const by = (m: string, c: string) => totals(inMonth(items, m).filter((i) => i.cat === c), x.cats).out;
     x.cats.filter((c) => c.group === 'spesa' && !['casa', 'tasse', 'salute'].includes(c.id)).map((c) => ({ c, now: avg(a.map((m) => by(m, c.id))), was: median(b.map((m) => by(m, c.id))) })).filter((k) => k.was > 3000 && k.now > k.was * 1.2 && k.now - k.was > 3000).sort((p, k) => k.now - k.was - (p.now - p.was)).slice(0, 2)
       .forEach(({ c, now, was }) => out.push({ id: 'cresce:' + c.id, area: 'risparmio', title: `${c.name}: spendi più del tuo solito`, why: `Negli ultimi tre mesi completi ${euro(Math.round(now))} al mese, prima ${euro(Math.round(was))}.`, todo: `Imposta un budget di ${euro(Math.round(was / 1000) * 1000)}: tornare al tuo livello vale la differenza.`, year: Math.round((now - was) * 12), sure: false }));
@@ -65,7 +67,7 @@ export function tips(x: Input): Tip[] {
   const live = x.pacs.map((p) => ({ p, s: status(p, x.now) })).filter((k) => k.s.live); const month = sum(live.map((k) => k.s.monthly));
   const heavy = live.filter((k) => k.s.feePct >= 0.5); if (heavy.length) { const y = Math.round(sum(heavy.map((k) => k.s.feeYear))); out.push({ id: 'pac-costi', area: 'risparmio', title: 'Le commissioni pesano sui tuoi PAC', why: `${heavy.map((k) => `${k.p.name}: ${euro(k.p.fee)} su ${euro(k.s.cents)}, il ${k.s.feePct.toFixed(1).replace('.', ',')}%`).join('. ')}. In un anno ${euro(y)}.`, todo: 'Verifica se la banca offre quel titolo nel PAC senza commissioni. Altrimenti rate più grandi e meno frequenti costano meno: passando a una ogni tre mesi con lo stesso totale paghi un terzo.', year: Math.round(sum(heavy.map((k) => (k.p.every < 3 ? k.s.feeYear * (1 - k.p.every / 3) : 0)))), sure: false }); }
   for (const a of new Set(live.map((k) => k.p.account))) { const cash = x.cashOf(a); const due = sum(upcoming(live.filter((k) => k.p.account === a).map((k) => k.p), x.now, addDays(x.now, 30)).map((r) => r.cents + r.pac.fee)); if (cash !== null && due > cash) out.push({ id: 'pac-saldo:' + a, area: 'subito', title: `${x.nameOf(a)}: liquidità sotto le prossime rate`, why: `Nei prossimi 30 giorni servono ${euro(due)}, sul conto ne risultano ${euro(cash)} all'ultimo saldo scritto.`, todo: 'Controlla il saldo e, se serve, sposta la differenza prima della rata.', year: 0, sure: false }); }
-  if (month > 0 && x.full.length >= 3) { const keep = avg(x.full.slice(-6).map((m) => { const t = totals(inMonth(items, m), x.cats); return t.in - t.out; })); if (month > keep) out.push({ id: 'pac-ritmo', area: 'sicurezza', title: 'I PAC superano quanto ti resta', why: `Investi in media ${euro(Math.round(month))} al mese, te ne restano ${euro(Math.round(keep))} dopo le spese.`, todo: 'Così la riserva cala ogni mese. Se è una scelta temporanea va bene, altrimenti abbassa le rate o taglia una spesa.', year: 0, sure: true }); }
+  if (month > 0 && x.full.length >= 3) { const keep = monthlyLeft(x)?.left ?? 0; if (month > keep) out.push({ id: 'pac-ritmo', area: 'sicurezza', title: 'I PAC superano quanto ti resta', why: `Investi in media ${euro(Math.round(month))} al mese, te ne restano ${euro(Math.round(keep))} dopo le spese.`, todo: 'Così la riserva cala ogni mese. Se è una scelta temporanea va bene, altrimenti abbassa le rate o taglia una spesa.', year: 0, sure: true }); }
   // Piccole spese frequenti
   const win = between(items, addDays(x.asOf, -89), x.asOf).filter((i) => i.cents < 0 && !i.inner && i.kind === 'altro' && -i.cents <= 1000); const small = -sum(win.map((i) => i.cents));
   if (win.length >= 25 && small > 9000) out.push({ id: 'piccole', area: 'risparmio', title: 'Le piccole spese sommano', why: `${win.length} pagamenti sotto 10 € negli ultimi 90 giorni: ${euro(small)}, circa ${euro(small * 4)} all'anno.`, todo: 'Non sono un errore. Decidi solo se è una cifra che vuoi spendere così.', year: 0, sure: true });

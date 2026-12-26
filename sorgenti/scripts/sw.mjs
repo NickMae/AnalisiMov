@@ -16,6 +16,7 @@ self.addEventListener('install',(e)=>e.waitUntil(caches.open(CACHE).then((c)=>c.
 self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k.startsWith('finanze-prova-')&&k!==CACHE).map((k)=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('message',(e)=>{if(e.data==='ATTIVA')self.skipWaiting();});
 self.addEventListener('fetch',(e)=>{const r=e.request;const u=new URL(r.url);
+if(u.origin==='https://www.alphavantage.co'&&u.pathname==='/query'&&r.method==='GET')return;
 if(u.origin!==location.origin&&u.protocol!=='blob:'&&u.protocol!=='data:'){e.respondWith(Response.error());return;}
 if(r.method!=='GET'||u.pathname.endsWith('/probe.txt'))return;
 if(r.mode==='navigate'){e.respondWith(caches.open(CACHE).then((c)=>c.match('./')).then((x)=>x||fetch(r)));return;}

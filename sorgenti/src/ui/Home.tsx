@@ -10,9 +10,10 @@ import { label } from './Accounts';
 import { nextOne } from '../core/pac';
 import { pacsOf } from './Pacs';
 import { changes, topMoves } from '../core/changes';
+import { MarketHome, type Mkt } from './Market';
 import { activeTips } from './Tips';
 
-export function Home({ db, data, refresh, go }: View & { go: (t: string) => void }) {
+export function Home({ db, data, refresh, go, m }: View & { go: (t: string) => void; m: Mkt }) {
   const [span, setSpan] = useState<'m' | 't' | 'a' | 'x'>('t'); const [what, setWhat] = useState<'tutto' | 'banca'>('tutto');
   const { lines, fineco: f, folio, items, cats, asOf } = data;
   if (!items.length && !folio) return <><h1>Benvenuto</h1><Empty title="Importa i primi dati"><p>Serve l'Excel "Lista Operazioni" di Intesa. Poi aggiungi gli screenshot di Fineco e scrivi i saldi.</p><button onClick={() => go('importa')}>Importa</button></Empty></>;
@@ -40,6 +41,7 @@ export function Home({ db, data, refresh, go }: View & { go: (t: string) => void
         {data.worth.length > 1 && data.bank.length > data.worth.length && <Seg label="Serie" value={what} onChange={setWhat} options={{ tutto: 'Tutto', banca: 'Solo Intesa' }} />}
         {data.finecoSeries.length === 1 && <p className="note">Il patrimonio completo parte dal {day(data.finecoSeries[0].d)}, primo valore Fineco noto. Cresce a ogni aggiornamento.</p>}</section>
       <div className="two"><button className="second" onClick={() => go('importa')}>Aggiorna i dati</button><button className="second" onClick={() => go('simula')}>Simula il futuro</button></div>
+      <MarketHome data={data} m={m} go={go} />
       {diff && top && <section className="card" id="cambiato"><h2>Titoli: cosa è cambiato</h2><p className="note">Dal {day(diff.from)} al {day(diff.to)}</p><div className="row"><span>Effetto dei mercati<small>sul guadagno dei titoli che hai ancora</small></span><strong className={diff.market < 0 ? 'down' : 'up'}><Amt c={diff.market} sign /></strong></div><div className="row"><span>{diff.partial ? 'Acquisti, vendite e altro' : 'Acquisti meno vendite'}</span><strong><Amt c={diff.moved} sign /></strong></div>{[...top.up, ...top.down].map((t) => <div className="row" key={t.name}><span>{t.name}</span><strong className={t.market < 0 ? 'down' : 'up'}><Amt c={t.market} sign /></strong></div>)}{diff.partial && <p className="note">Hai venduto o ridotto qualcosa: quel guadagno non si ricava dagli screenshot.</p>}</section>}
       {advice.length > 0 && <section className="card tip"><div className="tiphead"><h2>{advice.length === 1 ? 'Un consiglio' : `${advice.length} consigli`} per te</h2>{worthIt > 0 && <span className="gain">≈ <Amt c={worthIt} /><small>all'anno</small></span>}</div><ul className="tips">{advice.slice(0, 3).map((t) => <li key={t.id} className="amt-line">{t.title}</li>)}</ul><button onClick={() => go('consigli')}>Guarda i consigli</button></section>}
       {pacs[0] && <section className="card"><h2>Prossima rata PAC</h2><div className="row"><span>{pacs[0].p.name}<small>{day(pacs[0].n!.date)}</small></span><strong><Amt c={pacs[0].n!.cents} /></strong></div></section>}

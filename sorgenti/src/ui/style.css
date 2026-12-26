@@ -66,3 +66,4 @@ nav button{background:none;color:var(--mute);font-size:12px;padding:6px 0;min-he
 .mark.word{font-size:14px;padding:8px 10px}
 .pickrow{cursor:pointer}.pickrow input{flex:none;width:26px;height:26px;accent-color:#0E6B52}
 .month{border-top:1px solid var(--line);padding-top:8px}.month:first-of-type{border-top:0}.link{display:inline;width:auto;min-height:0;padding:0;background:none;color:var(--acc);font:inherit;text-decoration:underline}.two.four{grid-template-columns:repeat(4,1fr)}.two.four button{padding:8px 4px;font-size:14px}.two.four [aria-pressed=true]{background:var(--acc);color:#fff}.fan .line{stroke:#9BE3C4}.fan .band{fill:#9BE3C4;opacity:.28}.fan .zero{stroke:#fff;stroke-width:1;stroke-dasharray:4 4;fill:none}
+.hero .tri small{color:#CFE3DC}.hero .tri strong{font-size:30px;color:#fff}.card a{color:var(--acc)}
