@@ -4,7 +4,7 @@ name: Notizie ufficiali
 on:
   schedule: [{ cron: '23 5,11,16,21 * * *' }]
   workflow_dispatch:
-permissions: { contents: write, pages: write }
+permissions: { contents: write }
 concurrency: notizie
 jobs:
   raccolta:
@@ -18,5 +18,3 @@ jobs:
           git add radar.json; git diff --cached --quiet && exit 0
           git commit -qm "Notizie ufficiali aggiornate"
           for i in 1 2 3; do git push -q && break; git pull -q --rebase; done
-      - run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true
-        env: { GH_TOKEN: '${{ github.token }}' }

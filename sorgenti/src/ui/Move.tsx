@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import type { Item } from '../core/categories';
-import { day } from '../core/money';
+import { day, today } from '../core/money';
+import { waiting, type Waiting } from '../core/review';
 import { ownKey } from '../core/reconcile';
-import { decide, saveOverride, saveRule } from '../core/store';
+import { decide, saveOverride, saveRule, saveSetting } from '../core/store';
 import { Amt, Sheet, type View } from './kit';
 
+export const waitsOf = (d: View['data']) => (d.settings.get('attesi') as Waiting | undefined) ?? {};
+export const waitingOf = (d: View['data']) => waiting(waitsOf(d), d.items, today());
 export function MoveRow({ i, data, open }: { i: Item; data: View['data']; open: (i: Item) => void }) {
   const c = data.cats.find((x) => x.id === i.cat);
   return <button className="mv" onClick={() => open(i)}><i className="pin" style={{ background: c?.color }} /><span className="grow">{i.label}<small>{day(i.date)}, {c?.name}{i.booked ? '' : ', in attesa'}{i.refundOf ? ', rimborso' : ''}{i.note ? `, ${i.note}` : ''}</small></span><strong className={i.cents > 0 ? 'up' : ''}><Amt c={i.cents} /></strong></button>;
@@ -25,6 +28,7 @@ export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; clo
       {(['fineco', 'altro'] as const).map((to) => <button className="second" key={to} onClick={() => run(async () => { for (const x of same) if (x.over?.to || x.over?.cat) await saveOverride(db, { key: x.key, to: undefined, cat: undefined }); await saveRule(db, 't:' + i.shop, to); })}>{(to === 'fineco') === i.toFineco && i.inner ? '✓ ' : ''}{to === 'fineco' ? 'Verso un mio conto Fineco' : 'Verso un altro mio conto'}</button>)}
       {i.inner && <button className="plain" onClick={() => run(async () => { for (const x of same) { if (x.over?.to) await saveOverride(db, { key: x.key, to: undefined }); if (data.outcome.own.has(x.key)) await decide(db, ownKey(x), null); } await saveRule(db, 't:' + i.shop, null); })}>Non è un trasferimento interno</button>}</div>}
     {src && <div className="stack"><p>Rimborso di {src.label} del {day(src.date)}.</p><button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, refundOf: undefined, notRefund: true }))}>Scollega</button></div>}
+    {i.cents < 0 && !i.inner && <button className="plain" id="attendi" onClick={() => run(async () => { const w = { ...waitsOf(data) }; if (w[i.key]) delete w[i.key]; else w[i.key] = { at: new Date().toISOString(), cents: -i.cents }; await saveSetting(db, 'attesi', w); })}>{waitsOf(data)[i.key] ? 'Non aspetto più il rimborso' : 'Aspetto un rimborso'}</button>}
     <label className="field">Nota<input value={note} onChange={(e) => setNote(e.target.value)} /></label>{note !== (i.note ?? '') && <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, note: note.trim() || undefined }))}>Salva la nota</button>}
     <p className="note">Riga {i.row} del file originale. {same.length} movimenti con questo esercente.{data.outcome.fees.has(i.key) ? ' Commissione collegata al pagamento dallo stesso codice della banca.' : ''}</p>
   </Sheet>;

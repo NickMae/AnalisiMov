@@ -17,6 +17,7 @@ import { fxOf, hits, mentions, parseFeed, solicitation, topic } from '../src/cor
 import { factsFor } from '../src/core/catalog';
 import { gap } from '../src/core/propose';
 import { reserve } from '../src/core/advice';
+import { coupons, expected, freedom, market, review, waiting } from '../src/core/review';
 import { sureCash } from '../src/core/wealth';
 import { parseFund } from '../src/core/fund';
 import { densest, finecoRegular, isHigh, isLow, spreadAt, suspects, usual, monthsBetween, reviewMonths, simulate, typical, type SimInput } from '../src/core/simulate';
@@ -423,3 +424,12 @@ describe('notizie ufficiali', () => {
   it('cambio BCE: ultimo noto entro una settimana', () => { const fx = fxOf(F([])); expect(fx('2026-12-26')).toBe(1.07); expect(fx('2026-12-23')).toBe(1.06); expect(fx('2027-01-10')).toBeNull(); expect(fx('2026-12-01')).toBeNull(); });
 });
 
+describe('mese in breve, rimborsi, dividendi, indipendenza', () => {
+  const E = DEFAULTS.find((c) => c.group === 'entrata')!.id, [A, B] = DEFAULTS.filter((c) => c.group === 'spesa').map((c) => c.id); const seed = items()[0]; const mk = (d: string, cents: number, shop: string, cat = A): (typeof seed) => ({ ...seed, key: d + shop + cents, date: d, eff: d, cents, kind: 'altro' as const, label: shop, shop, details: '', cat: cents > 0 ? E : cat, inner: false, refundOf: undefined, over: undefined });
+  const full = ['2026-01', '2026-02', '2026-03', '2026-04']; const l = [...full.flatMap((m) => [mk(m + '-27', 200000, 'Ditta'), mk(m + '-10', -50000, 'Solito')]), mk('2026-04-12', -30000, 'Nuovo', B)];
+  it('confronta con la mediana degli altri mesi e tace senza storia', () => { const r = review(l, DEFAULTS, full, [], '2026-04')!; expect([r.usual, r.diff, r.rate]).toEqual([50000, 30000, 60]); expect(r.up.map((x) => x.diff)).toEqual([30000]); expect(r.fresh).toEqual([{ label: 'Nuovo', cents: 30000 }]); expect(review(l, DEFAULTS, full, [], '2026-02')).toMatchObject({ usual: null, diff: null, up: [] }); expect(review(l, DEFAULTS, full, [], '2026-05')).toBeNull(); });
+  it('rimborso atteso: proposto, poi chiuso dal collegamento', () => { const k = l.at(-1)!; const w = { [k.key]: { at: '2026-04-20T10:00:00Z', cents: 30000 } }; const back = mk('2026-04-29', 30000, 'Nuovo'); expect(waiting(w, l, '2026-04-30')).toMatchObject([{ cents: 30000, days: 10, got: 0, maybe: [] }]); expect(waiting(w, [...l, back], '2026-04-30')[0].maybe.length).toBe(1); expect(waiting(w, [...l, { ...back, refundOf: k.key }], '2026-04-30')).toEqual([]); });
+  it('dividendi netti e attesi solo per i titoli posseduti', () => { const m = (date: string, kind: 'dividendo' | 'ritenuta', cents: number, name: string) => ({ key: date + kind + name, account: 'c', date, value: date, cents, title: '', full: '', booked: true, kind, name, qty: 1 }); const c = coupons([m('2026-03-01', 'dividendo', 1000, 'A'), m('2026-03-01', 'ritenuta', -260, 'A'), m('2026-05-01', 'dividendo', 500, 'B')]); expect(c.map((x) => x.net)).toEqual([500, 740]); expect(expected(c, (n) => n === 'A', '2026-12-27')).toEqual([{ name: 'A', date: '2027-03-01', net: 740 }]); });
+  it('capitale necessario e anni, casi noti', () => { expect(freedom(100000, 0, 100000, 4, 0)).toEqual({ target: 30000000, pct: 0, years: 25 }); expect(freedom(100000, 30000000, 0, 4, 0).years).toBe(0); expect(freedom(100000, 0, 0, 4, 5).years).toBeNull(); });
+  it('confronto con il mercato in euro, o niente', () => { const s = { d: ['2026-01-02', '2026-06-26'], c: [100, 121], cur: 'USD' as const }; const fx = (d: string) => (d < '2026-02' ? 1 : 1.1); expect(market(s, '2026-01-05', '2026-06-30', fx)).toBeCloseTo(0.1); expect(market(s, '2026-01-05', '2026-09-30', fx)).toBeNull(); expect(market(s, '2026-01-05', '2026-06-30', () => null)).toBeNull(); expect(market(undefined, '2026-01-05', '2026-06-30', fx)).toBeNull(); });
+});
