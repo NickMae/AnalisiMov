@@ -3,7 +3,7 @@ import { sum } from './dates';
 import { estimate, portfolio } from './wealth';
 
 /** Informazioni sullo strumento scritte dall'utente. */
-export interface Instrument { name: string; cls?: string; ter?: number }
+export interface Instrument { name: string; cls?: string; ter?: number; isin?: string; target?: number; again?: 'si' | 'no' | 'forse'; why?: string }
 export const CLASSES = ['Azioni globali', 'Azioni di area o settore', 'Mercati emergenti', 'Azioni singole', 'Obbligazioni', 'Materie prime', 'Liquidità', 'Altro'];
 export const NONE = 'Da classificare';
 /** Proposta ricavata dal solo nome: va confermata dall'utente. */

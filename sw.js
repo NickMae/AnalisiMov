@@ -1,5 +1,5 @@
-const CACHE='finanze-prova-0705a8fe8332d9da';
-const FILES=["./assets/index-BekO5uhp.js","./assets/index-BisMuHZq.css","./assets/src-CV8SAUqh.js","./icon-180.png","./icon-192.png","./icon-512.png","./","./manifest.webmanifest","./ocr/core.wasm.js","./ocr/ita.traineddata","./ocr/worker.min.js"];
+const CACHE='finanze-prova-907e4d36f6a5d32c';
+const FILES=["./assets/index-C1BD7FsW.css","./assets/index-DqZP--Fl.js","./assets/src-HbJkBPs0.js","./icon-180.png","./icon-192.png","./icon-512.png","./","./manifest.webmanifest","./ocr/core.wasm.js","./ocr/ita.traineddata","./ocr/worker.min.js"];
 self.addEventListener('install',(e)=>e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(FILES.map((u)=>new Request(u,{cache:'reload'}))))));
 self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k.startsWith('finanze-prova-')&&k!==CACHE).map((k)=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('message',(e)=>{if(e.data==='ATTIVA')self.skipWaiting();});

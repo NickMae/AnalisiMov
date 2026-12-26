@@ -5,6 +5,7 @@ import { day, euro, parseCents, today } from '../core/money';
 import { saveSetting } from '../core/store';
 import { JAR } from '../core/wealth';
 import { pacsOf } from './Pacs';
+import { Proposals } from './Proposals';
 import { CanI, Cover } from './Cover';
 import { Amt, Empty, Seg, Sheet, type View } from './kit';
 import type { Data } from './useData';
@@ -23,9 +24,9 @@ export function TipCard({ t, done }: { t: Tip; done?: () => void }) {
   return <section className="card tip" data-tip={t.id}><div className="tiphead"><h2 className="amt-line">{t.title}</h2>{(t.year > 0 || t.once) && <span className="gain">{t.sure ? '' : '≈ '}<Amt c={t.once ?? t.year} /><small>{t.once ? 'una volta' : "all'anno"}</small></span>}</div><p className="amt-line">{t.why}</p><p className="todo-line amt-line"><strong>Cosa fare.</strong> {t.todo}</p>{done && <button className="plain" onClick={done}>Fatto, o non mi interessa</button>}</section>;
 }
 export function Advice(v: View & { go: (t: string) => void }) {
-  const [tab, setTab] = useState<'consigli' | 'copertura' | 'piano'>('consigli'); const x = adviceInput(v.data);
+  const [tab, setTab] = useState<'consigli' | 'proposte' | 'copertura' | 'piano'>('consigli'); const x = adviceInput(v.data);
   if (!x) return <><h1>Consigli</h1><Empty title="Servono i tuoi dati"><p>Importa i movimenti Intesa e i titoli Fineco: i consigli nascono da lì.</p></Empty></>;
-  return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
+  return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', proposte: 'Proposte', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'proposte' ? <Proposals {...v} x={x} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
 }
 function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) => void }) {
   const list = activeTips(data); const [set, setSet] = useState(false);

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { alerts, byCategory, forecast, fullMonths, inMonth, insights, monthsOf, recurring, refunds, totals } from '../src/core/analysis';
 import { amountAt, instalments, nextOne, status, type Pac } from '../src/core/pac';
 import { coverage, overall, plan, STRESS } from '../src/core/check';
+import { dossierFor, parseDossiers, propose, validIsin } from '../src/core/propose';
 import { folioTips, monthlyOut, pension, RATES, tips } from '../src/core/advice';
 import { adopt, classify, DEFAULTS, shopOf, unknown, type Override, type Rule } from '../src/core/categories';
 import { build, company, guess, num, overlap, readTable, xray, type Composition } from '../src/core/composition';
@@ -110,6 +111,13 @@ describe('copertura e piano', () => {
     const half = coverage(x(225000, { rows: [row('G', 65, 'Azioni globali')], total: 1000000 }), { shields: {}, countries: null }); expect(half.find((k) => k.id === 'mirate')).toMatchObject({ score: null }); expect(coverage(x(1, { account: [], rows: [row('G', 100, 'Azioni globali')], total: 1000000 }), { shields: {}, countries: null }).find((k) => k.id === 'ribasso')!.score).toBeNull();
     expect(coverage(x(1), { shields: { rcf: 'si', infortuni: 'no', vita: 'nonserve', casa: 'si', pensione: 'no' }, countries: null }).find((k) => k.id === 'protezioni')!.score).toBe(50);
   });
+});
+describe('proposte', () => {
+  const r = { name: 'Alfa Fund Acc', qty: '10', value: 100000, exact: true, gain: 20000, w: 10, cls: 'Altro', sure: true, stock: false };
+  const ok = { isin: 'US0378331005', name: 'Alfa', match: 'Alfa Fund', date: '2026-01-01', checked: true, ter: 0.2, good: ['a'], bad: ['b'], watch: ['c'], ask: '?', sources: ['d'] }; const file = (t: object) => JSON.stringify({ tipo: 'schede-titoli', versione: 1, titoli: [t] });
+  it('senza una regola non propone di comprare o vendere', () => { const p = propose(r, {}, 1000000, []); expect([p.kind, p.cents]).toEqual(['decidi', 0]); expect(propose(r, { again: 'si' }, 1000000, []).kind).toBe('decidi'); });
+  it('riduci, aumenta, tieni, uscita: importi, quote e tasse', () => { expect(propose(r, { target: 5 }, 1000000, [])).toMatchObject({ kind: 'riduci', cents: 50000, qty: 5, tax: 2600 }); expect(propose(r, { target: 20 }, 1000000, [])).toMatchObject({ kind: 'aumenta', cents: 100000, tax: 0 }); expect(propose(r, { target: 11 }, 1000000, []).kind).toBe('tieni'); expect(propose(r, { target: 20, again: 'no' }, 1000000, [])).toMatchObject({ kind: 'esci', cents: 100000, tax: 5200 }); expect(propose({ ...r, value: null }, { target: 5 }, 1000000, []).kind).toBe('decidi'); expect(propose({ ...r, gain: -5 }, { target: 5 }, 1000000, []).tax).toBe(0); });
+  it('ISIN e schede: controllo, abbinamento, file sbagliati', () => { expect(validIsin('US0378331005')).toBe(true); expect(validIsin('US0378331006')).toBe(false); expect(validIsin('us0378331005')).toBe(false); const l = parseDossiers(file(ok)); expect(dossierFor('ALFA FUND (Acc)', undefined, l)!.isin).toBe('US0378331005'); expect(dossierFor('Beta', undefined, l)).toBeNull(); expect(dossierFor('Beta', 'US0378331005', l)!.name).toBe('Alfa'); for (const bad of ['x', '{}', file({ ...ok, isin: 'US0378331006' }), file({ ...ok, good: 'a' }), file({ ...ok, ter: 'a' })]) expect(() => parseDossiers(bad)).toThrow(); });
 });
 describe('nessuna uscita di dati', () => {
   const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(d + '/' + f.name) : [d + '/' + f.name]));
