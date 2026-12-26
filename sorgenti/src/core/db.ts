@@ -10,7 +10,7 @@ export type Slot = 'intesa-conto' | 'fineco-conto' | 'fineco-titoli';
 export const SLOTS: { id: Slot; name: string }[] = [
   { id: 'intesa-conto', name: 'Movimenti Intesa' },
 ];
-export interface ImportRec { id: number; slot: Slot; fileName: string; sha256: string; importedAt: string; rowCount: number; rowsHash: string; date1904: boolean }
+export interface ImportRec { id: number; slot: Slot; fileName: string; sha256: string; importedAt: string; rowCount: number; rowsHash: string; date1904: boolean; account?: string }
 export interface RawRow { importId: number; sheet: string; row: number; cells: Cell[] }
 export interface Launch { id: number; at: string; version: string; schema: number; standalone: boolean; offline: boolean; persisted: boolean; imports: number; rows: number; expected: number; intact: boolean; restartConfirmed?: boolean }
 /** Saldo scritto dall'utente: disponibile, a fine giornata. */

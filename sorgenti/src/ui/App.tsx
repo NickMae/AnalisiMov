@@ -11,6 +11,7 @@ import { Categories, More, Rules } from './More';
 import { Spend } from './Spend';
 import { TestView } from './TestView';
 import { Advice } from './Tips';
+import { FinHistory } from './History';
 import { load, type Data } from './useData';
 
 const db = new ProvaDB();
@@ -53,7 +54,7 @@ export function App() {
         {!data && !error && <p className="lead" role="status">Controllo dei dati in corso…</p>}
         {!(tab in TABS) && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
         {v && tab === 'home' && <Home {...v} go={go} />}{v && tab === 'consigli' && <Advice {...v} go={go} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
-        {v && tab === 'importa' && <FilesView {...v} account={acc} />}{v && tab === 'conti' && <Accounts {...v} titles={(id) => { setAcc(id); setTab('importa'); requestAnimationFrame(() => document.querySelector(`[data-fin="${id}"]`)?.scrollIntoView({ block: 'center' })); }} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
+        {v && tab === 'storico' && <FinHistory {...v} go={go} />}{v && tab === 'importa' && <FilesView {...v} account={acc} />}{v && tab === 'conti' && <Accounts {...v} titles={(id) => { setAcc(id); setTab('importa'); requestAnimationFrame(() => document.querySelector(`[data-fin="${id}"]`)?.scrollIntoView({ block: 'center' })); }} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
         {data && tab === 'backup' && <BackupView db={db} rows={data.rows} hasData={data.rows + data.statements.length + data.ops.length > 0} refresh={refresh} />}
         {tab === 'prove' && <TestView db={db} list={list} refresh={refresh} />}
       </main>

@@ -4,6 +4,7 @@ import type { Composition } from '../core/composition';
 import type { Decision, Goal, ImportRec, ProvaDB, Snapshot } from '../core/db';
 import { positions, type Op, type Position } from '../core/engine';
 import { accountHistory, combine, finecoHistory, finecoTogether, type FinPoint, type Point, type Statement } from '../core/history';
+import { mergeMoves, parseFinecoMoves, type FinImport, type FinMove, type FinParsed } from '../core/finmov';
 import { rowsOf, type Instrument, type Row } from '../core/invest';
 import { isCard, parseIntesa, type Movement } from '../core/intesa';
 import { reconcile, type Outcome } from '../core/reconcile';
@@ -14,6 +15,7 @@ export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
   cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>; forecast: Forecast | null;
   worth: Point[]; bank: Point[]; cc: Point[]; finecoSeries: FinPoint[]; current: Snapshot[]; holdings: { rows: Row[]; total: number; other: number }; meta: Instrument[]; ops: Op[]; positions: Map<string, Position>; comps: Map<string, Composition>; goals: Goal[]; settings: Map<string, unknown>;
+  finImports: FinImport[]; moves: FinMove[];
   covers: (a: string, b: string) => boolean;
 }
 /** Movimenti, saldi e analisi si ricalcolano sempre dalle righe originali e dalle scelte dell'utente. */
@@ -24,7 +26,10 @@ export async function load(db: ProvaDB): Promise<Data> {
   cats.sort((a, b) => a.order - b.order);
   const byImport = new Map<number, typeof raw>(); for (const r of raw) { const l = byImport.get(r.importId); if (l) l.push(r); else byImport.set(r.importId, [r]); }
   const all: Movement[] = [];
-  const info = imports.map((i): ImportInfo => {
+  // I movimenti Fineco seguono una strada separata: nessun calcolo sotto li riceve.
+  const finFiles: { account: string; parsed: FinParsed }[] = [];
+  const finImports = imports.filter((i) => i.slot === 'fineco-conto').map((i): FinImport => { try { const p = parseFinecoMoves(byImport.get(i.id) ?? [], i.date1904); finFiles.push({ account: i.account ?? FINECO, parsed: p }); return { ...i, from: p.from, to: p.to, number: p.number, read: p.moves.length, problems: p.problems.length, failed: false }; } catch { return { ...i, from: null, to: null, number: null, read: 0, problems: 0, failed: true }; } });
+  const info = imports.filter((i) => i.slot === 'intesa-conto').map((i): ImportInfo => {
     try {
       const p = parseIntesa(byImport.get(i.id) ?? [], i);
       const kept = p.movements.filter((m) => !isCard(m)); for (const m of kept) all.push(m);
@@ -43,7 +48,7 @@ export async function load(db: ProvaDB): Promise<Data> {
   const hist = lines.filter((l) => !isFineco(l.id)).map((l) => accountHistory(l, outcome, periods));
   const finecoSeries = finecoTogether(finIds.map((id) => finecoHistory(statements, snaps, id))); const current = latest(snaps); const forWorth = finecoSeries.map((p) => ({ d: p.d, v: p.v - (withPension ? 0 : p.pension) }));
   return {
-    imports: info, outcome, decisions, snapshots: snaps, statements, lines, folio: portfolioAll(current), fineco, each, names, finIds, withPension, current, total, rows: raw.length + snapshots.reduce((a, s) => a + s.holdings.length, 0),
+    finImports, moves: mergeMoves(finFiles), imports: info, outcome, decisions, snapshots: snaps, statements, lines, folio: portfolioAll(current), fineco, each, names, finIds, withPension, current, total, rows: raw.length + snapshots.reduce((a, s) => a + s.holdings.length, 0),
     cats, rules, items, months, full: fullMonths(months, covers), asOf, rec, alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items), forecast: asOf ? forecast(items, cats, rec, asOf, covers) : null,
     worth: finecoSeries.length ? combine([...hist, forWorth]) : combine(hist), bank: combine(hist), cc: combine(lines.filter((l) => l.id.startsWith('Conto ') && !isFineco(l.id)).map((l) => accountHistory(l, outcome, periods))), finecoSeries, holdings: rowsOf(current, meta), meta, ops, positions: positions(ops), comps: new Map(comps.map((c) => [c.holding, c])), goals, settings: new Map(settings.map((s) => [s.key, s.value])), covers,
   };

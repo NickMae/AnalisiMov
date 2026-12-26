@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Holding, ProvaDB } from '../core/db';
 import { fmt } from '../core/device';
 import { message } from '../core/errors';
+import { isFinecoFile, parseFinecoMoves, type FinParsed } from '../core/finmov';
 import { doubts, emptyDraft, merge, parseFineco, totalUsable, type Draft, type Field, type Total } from '../core/fineco';
 import { sha256 } from '../core/hash';
 import { parseIntesa, type Parsed } from '../core/intesa';
@@ -25,8 +26,9 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
   const [report, setReport] = useState('');
+  const [fin, setFin] = useState<{ id: string; name: string; bytes: Uint8Array; wb: Workbook; parsed: FinParsed } | null>(null);
   const Status = () => (msg ? <p role="status" className={msg.bad ? 'msg bad' : 'msg'}>{msg.text}</p> : null);
-  const reset = () => { setExcel(null); setShot(null); setReport(''); };
+  const reset = () => { setExcel(null); setShot(null); setFin(null); setReport(''); };
 
   const pickExcel = async (input: HTMLInputElement) => {
     const file = input.files?.[0]; input.value = '';
@@ -36,11 +38,22 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
       const bytes = new Uint8Array(await file.arrayBuffer());
       const wb = readWorkbook(bytes);
       if (!wb.sheets.some((s) => s.rows.length)) throw new Error('FILE_VUOTO');
+      const raw = wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, ...r })));
+      if (isFinecoFile(raw)) throw new Error('FILE_FINECO');
       let parsed: Parsed | null = null;
       try { parsed = parseIntesa(wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, ...r }))), { id: 0, sha256: 'anteprima', date1904: wb.date1904 }); } catch (e) { setMsg({ bad: true, text: message(e) }); }
       setExcel({ name: file.name, bytes, wb, parsed });
     } catch (e) { setMsg({ bad: true, text: message(e) }); }
   };
+  const pickMoves = async (input: HTMLInputElement, id: string) => {
+    const file = input.files?.[0]; input.value = ''; if (!file) return; reset(); setMsg(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer()); const wb = readWorkbook(bytes); const raw = wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, ...r })));
+      if (!isFinecoFile(raw)) { let intesa = false; try { parseIntesa(raw, { id: 0, sha256: 'anteprima', date1904: wb.date1904 }); intesa = true; } catch { /* non e' nemmeno Intesa */ } throw new Error(intesa ? 'FILE_INTESA' : 'FINECO_COLONNE'); }
+      setFin({ id, name: file.name, bytes, wb, parsed: parseFinecoMoves(raw, wb.date1904) }); scrollTo(0, 0);
+    } catch (e) { setMsg({ bad: true, text: message(e) }); scrollTo(0, 0); }
+  };
+  const saveMoves = async () => { if (!fin) return; try { await archive(db, 'fineco-conto', fin.name, fin.bytes, fin.wb, fin.id); await refresh(); setMsg({ bad: false, text: `${fin.parsed.moves.length} movimenti Fineco aggiunti allo storico. Saldi e spese non cambiano.` }); reset(); scrollTo(0, 0); } catch (e) { setMsg({ bad: true, text: message(e) }); } };
   const saveExcel = async () => {
     if (!excel?.parsed) return;
     try { await archive(db, 'intesa-conto', excel.name, excel.bytes, excel.wb); await refresh(); setMsg({ bad: false, text: `${excel.parsed.movements.length} movimenti importati.` }); reset(); } catch (e) { setMsg({ bad: true, text: message(e) }); }
@@ -68,6 +81,14 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
     try { await saveSnapshot(db, date, shot.images, holdings, total, acc === data.finIds[0] ? undefined : acc); await refresh(); setMsg({ bad: false, text: `${holdings.length ? `${holdings.length} titoli salvati` : 'Totale dei titoli salvato'}${data.finIds.length > 1 ? ` in ${data.names.get(acc)}` : ''}.` }); reset(); } catch (e) { setMsg({ bad: true, text: message(e) }); }
   };
 
+  if (fin) {
+    const p = fin.parsed; const other = p.number ? data.finImports.find((i) => i.number && (i.number === p.number) !== ((i.account ?? data.finIds[0]) === fin.id)) : undefined; const t = p.moves.filter((m) => m.kind === 'acquisto' || m.kind === 'vendita');
+    return <><h1>Movimenti Fineco</h1><Status /><section className="card"><div className="row"><span>Conto</span><strong>{data.names.get(fin.id)}</strong></div><div className="row"><span>Periodo</span><strong>{p.from ? day(p.from) : '?'} – {p.to ? day(p.to) : '?'}</strong></div><div className="row"><span>Movimenti letti</span><strong>{p.moves.length}</strong></div><div className="row"><span>Di cui acquisti e vendite</span><strong>{t.length}</strong></div></section>
+      {other && <p className="msg bad" role="alert">Il numero di conto nel file non corrisponde a quello dei file già caricati in {data.names.get(other.account ?? data.finIds[0])}. Controlla di aver scelto il conto giusto.</p>}
+      {p.problems.length > 0 && <section className="card bad"><h2>{p.problems.length} righe non interpretate</h2>{p.problems.slice(0, 20).map((x) => <p key={x.row}>Riga {x.row}: {x.why}</p>)}</section>}
+      <section className="card">{p.moves.slice(0, 6).map((m, i) => <div className="row" key={i}><span>{m.name ?? m.title}<small>{day(m.date)}{m.name ? `, ${m.kind}, ${m.qty.toLocaleString('it-IT')} quote` : ''}</small></span><strong>{euro(m.cents)}</strong></div>)}{p.moves.length > 6 && <p className="note">E altri {p.moves.length - 6}.</p>}</section>
+      <p className="note">Solo storico e verifica dei PAC. Non entra in saldi, spese, patrimonio o operazioni.</p><button disabled={!p.moves.length} onClick={saveMoves}>Aggiungi allo storico</button><button className="plain" onClick={() => { reset(); setMsg(null); }}>Annulla</button></>;
+  }
   if (excel) {
     const p = excel.parsed;
     const name = excel.wb.sheets.find((s) => s.rows.length)!;
@@ -130,7 +151,9 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
         <section className="card" key={id} data-fin={id}><h2>Titoli di {data.names.get(id)}</h2>{k === 0 && <p>Screenshot di Portafoglio, Sintesi: il primo con la valorizzazione in alto, poi scorri fino in fondo. Sceglili tutti insieme.</p>}
           {mine.map((s) => <div className="row" key={s.id}><span>{day(s.date)}<small>{s.holdings.length ? `${s.holdings.length} titoli` : 'Solo il totale'}</small>{data.finIds.length > 1 && <select className="mini" aria-label={`Conto della fotografia del ${day(s.date)}`} value={id} onChange={async (e) => { const to = e.target.value; await moveSnapshot(db, s.id, to === data.finIds[0] ? undefined : to); await refresh(); }}>{data.finIds.map((x) => <option key={x} value={x}>{x === id ? 'Conto giusto' : `Sposta in ${data.names.get(x)}`}</option>)}</select>}</span><button className="plain" onClick={async () => { if (confirm('Eliminare questa fotografia del portafoglio?')) { await removeSnapshot(db, s.id); await refresh(); } }}>Elimina</button></div>)}
           <label className={'file' + (busy ? ' off' : '')}>Scegli gli screenshot<input id={k === 0 ? 'fineco' : undefined} type="file" accept="image/*" multiple disabled={!!busy} onChange={(e) => pickShots(e.currentTarget, id)} /></label>
-          <button className="plain" onClick={() => { setMsg(null); setAcc(id); setShot({ rows: [], repeated: 0, clash: false, total: NONE, images: [] }); }}>Inserisci a mano</button></section>); })}
+          <button className="plain" onClick={() => { setMsg(null); setAcc(id); setShot({ rows: [], repeated: 0, clash: false, total: NONE, images: [] }); }}>Inserisci a mano</button>
+          <h3>Movimenti del conto</h3>{data.finImports.filter((i) => (i.account ?? data.finIds[0]) === id).map((i) => <div className="row" key={i.id}><span>{i.from ? `${day(i.from)} – ${day(i.to!)}` : 'Periodo non indicato'}<small>{i.failed ? 'Formato non riconosciuto' : `${i.read} movimenti`}{i.problems ? `, ${i.problems} righe da controllare` : ''}</small></span><button className="plain" onClick={async () => { if (confirm('Eliminare questo file dallo storico?')) { await removeImport(db, i.id); await refresh(); } }}>Elimina</button></div>)}
+          <label className="file small">Carica i movimenti Excel<input type="file" data-finmov={id} onChange={(e) => pickMoves(e.currentTarget, id)} /></label><p className="note">Facoltativo: serve solo per lo storico e per i PAC.</p></section>); })}
       <p className="note">Hai un altro conto Fineco? Aggiungilo in Conti e saldi: comparirà qui.</p>
     </>
   );

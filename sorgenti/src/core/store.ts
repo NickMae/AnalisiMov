@@ -23,14 +23,14 @@ export async function setExpected(db: ProvaDB) {
 /** Ogni scrittura aggiorna dati e conteggi attesi nella stessa transazione. */
 export const write = <T,>(db: ProvaDB, f: () => Promise<T>) => db.transaction('rw', [...dataTables(db), db.meta], async () => { const r = await f(); await setExpected(db); return r; });
 
-export async function archive(db: ProvaDB, slot: Slot, fileName: string, bytes: Uint8Array, wb: Workbook): Promise<number> {
+export async function archive(db: ProvaDB, slot: Slot, fileName: string, bytes: Uint8Array, wb: Workbook, account?: string): Promise<number> {
   const digest = await sha256(bytes);
   const rows: RawRow[] = wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, row: r.row, cells: r.cells })));
   if (!rows.length) throw new Error('FILE_VUOTO');
   const rowsHash = await hashRows(rows);
   return write(db, async () => {
     if (await db.imports.where('sha256').equals(digest).count()) throw new Error('GIA_IMPORTATO');
-    const id = (await db.imports.add({ slot, fileName, sha256: digest, importedAt: new Date().toISOString(), rowCount: rows.length, rowsHash, date1904: wb.date1904 } as ImportRec)) as number;
+    const id = (await db.imports.add({ slot, fileName, sha256: digest, importedAt: new Date().toISOString(), rowCount: rows.length, rowsHash, date1904: wb.date1904, ...(account ? { account } : {}) } as ImportRec)) as number;
     await db.rawRows.bulkAdd(rows.map((r) => ({ ...r, importId: id })));
     return id;
   });
@@ -70,6 +70,7 @@ export const removeFinAccount = (db: ProvaDB, id: string) => write(db, async () 
   await db.finAccounts.delete(id);
   for (const k of [id, id + '|pensione']) { await db.balances.delete(k); await db.statements.where('account').equals(k).delete(); }
   await db.snapshots.filter((s) => s.account === id).delete();
+  for (const i of await db.imports.filter((x) => x.account === id).toArray()) { await db.rawRows.where('importId').equals(i.id).delete(); await db.imports.delete(i.id); }
 });
 export const drop = (db: ProvaDB, t: 'ops' | 'goals' | 'compositions', id: number) => write(db, () => db.table(t).delete(id));
 export const decide = (db: ProvaDB, key: string, yes: boolean | null) => write(db, async () => { if (yes === null) await db.decisions.delete(key); else await db.decisions.put({ key, yes, at: new Date().toISOString() }); });

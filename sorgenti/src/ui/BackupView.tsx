@@ -54,7 +54,7 @@ export function BackupView({ db, rows, hasData, refresh }: { db: ProvaDB; rows: 
       <section className="card"><h2>Ripristina</h2>
         <label className="file">{text ? 'File scelto, cambialo' : 'Scegli il backup'}<input type="file" id="backup-file" onChange={(e) => choose(e.currentTarget)} /></label>
         {text && !found && <><label className="field">Password del backup<input id="rpw" type="password" autoComplete="off" value={rpw} onChange={(e) => setRpw(e.target.value)} /></label><button disabled={busy || !rpw} onClick={check}>Controlla il backup</button></>}
-        {found && <><p>Backup del {fmt(found.createdAt)}: {found.imports.length} file Intesa, {found.snapshots?.length ?? 0} fotografie Fineco, {countRows(found)} righe. Sostituirà {hasData ? 'tutti i dati attuali' : "l'archivio vuoto"}.</p><button disabled={busy} onClick={apply}>Sostituisci e ripristina</button><button className="plain" onClick={() => setFound(null)}>Annulla</button></>}</section>
+        {found && <><p>Backup del {fmt(found.createdAt)}: {found.imports.length} file di movimenti, {found.snapshots?.length ?? 0} fotografie Fineco, {countRows(found)} righe. Sostituirà {hasData ? 'tutti i dati attuali' : "l'archivio vuoto"}.</p><button disabled={busy} onClick={apply}>Sostituisci e ripristina</button><button className="plain" onClick={() => setFound(null)}>Annulla</button></>}</section>
       <section className="card"><h2>Cancella</h2><p>Serve per provare il ripristino. Crea prima un backup.</p><button className="danger" disabled={busy || !hasData} onClick={clear}>Cancella tutti i dati</button></section>
     </>
   );

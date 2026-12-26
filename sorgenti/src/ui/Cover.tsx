@@ -8,7 +8,7 @@ import { sameDay } from '../core/dates';
 import type { Pac } from '../core/pac';
 import { saveSetting } from '../core/store';
 import { Amt, Meter, pct, type View } from './kit';
-import { pacsOf } from './Pacs';
+import { savedPacs } from './Pacs';
 
 const TONE = { coperto: 'ok', 'da migliorare': 'mid', scoperto: 'low' } as const;
 export function Cover({ db, data, refresh, x }: View & { x: Input }) {
@@ -28,7 +28,7 @@ export function CanI({ db, data, refresh, x }: View & { x: Input }) {
   const auto = data.holdings.rows.find((r) => r.name === o.name)?.cls ?? suggest(o.name) ?? ''; const cls = o.cls || (CLASSES.includes(auto) ? auto : ''); const set = (k: keyof typeof o) => (e: { target: { value: string } }) => { setO({ ...o, [k]: e.target.value }); setAsk(null); setMsg(''); };
   const go = () => { const c = parseCents(o.eur), f = o.fee.trim() ? parseCents(o.fee) : 0, y = Number(o.years.replace(',', '.')); if (!o.name.trim()) return setErr('Scrivi in cosa vorresti investire'); if (!cls) return setErr('Scegli il tipo di investimento'); if (c === null || c < 1000) return setErr('Scrivi un importo di almeno 10 €'); if (f === null || f < 0) return setErr('Scrivi la commissione come 2,95'); if (!(y >= 0 && y <= 60) || !o.years.trim()) return setErr('Scrivi tra quanti anni ti servono i soldi'); setErr(''); setAsk({ name: o.name.trim(), cls, cents: c, kind: o.kind, years: y, spread: Number(o.spread), fee: f }); };
   const r = ask && plan(ask, x); const drop = async (id: string) => { await saveSetting(db, 'piani', saved.filter((s) => s.id !== id)); await refresh(); };
-  const keep = async () => { if (!ask || !r) return; if (ask.kind === 'monthly') { const start = r.steps[0].date; const p: Pac = { id: 'p' + Date.now().toString(36), name: ask.name, account: data.finIds[0], start, every: 1, fee: ask.fee, steps: [{ from: start, cents: r.can }], pauses: [] }; await saveSetting(db, 'pac', [...pacsOf(data), p]); setMsg('Salvato tra i PAC, in Titoli. L’ordine alla banca lo dai tu.'); } else { await saveSetting(db, 'piani', [...saved, { id: 'q' + Date.now().toString(36), name: ask.name, at: now, steps: r.steps }]); setMsg('Piano salvato qui sotto. L’ordine alla banca lo dai tu.'); } setAsk(null); await refresh(); };
+  const keep = async () => { if (!ask || !r) return; if (ask.kind === 'monthly') { const start = r.steps[0].date; const p: Pac = { id: 'p' + Date.now().toString(36), name: ask.name, account: data.finIds[0], start, every: 1, fee: ask.fee, steps: [{ from: start, cents: r.can }], pauses: [] }; await saveSetting(db, 'pac', [...savedPacs(data), p]); setMsg('Salvato tra i PAC, in Titoli. L’ordine alla banca lo dai tu.'); } else { await saveSetting(db, 'piani', [...saved, { id: 'q' + Date.now().toString(36), name: ask.name, at: now, steps: r.steps }]); setMsg('Piano salvato qui sotto. L’ordine alla banca lo dai tu.'); } setAsk(null); await refresh(); };
   return <><section className="card"><h2>Posso fare questo investimento?</h2><p className="note">Confronto importo, riserva, margine mensile, PAC attivi e portafoglio.</p>
       <label className="field">In cosa<input id="ask-nome" list="ask-titoli" placeholder="Nome del titolo o dell'ETF" value={o.name} onChange={set('name')} /></label><datalist id="ask-titoli">{data.holdings.rows.map((k) => <option key={k.name} value={k.name} />)}</datalist>
       <label className="field">Tipo<select id="ask-tipo" value={cls} onChange={set('cls')}><option value="">Scegli</option>{CLASSES.map((c) => <option key={c}>{c}</option>)}</select></label>

@@ -94,3 +94,11 @@ open(out+'/beta.csv','w').write('Fondo Beta\nFund Holdings as of,"Nov 1, 2026"\n
 wb=openpyxl.Workbook(); ws=wb.active; ws.append(['Composizione']); ws.append(['Nome','ISIN','Peso','Settore','Paese'])
 for r in [('Aquila Corp','US0000000001',.5,'Technology','United States'),('Delfino NV','NL0000000002',.3,'Energy','Netherlands'),('Balena','FR0000000003',.2,'Health','France')]: ws.append(r)
 wb.save(out+'/gamma.xlsx')
+
+# Movimenti Fineco inventati: struttura come il file reale, nomi e importi di fantasia.
+wb=openpyxl.Workbook(); ws=wb.active; ws.title='Movimenti'; ws['A1']='Conto Corrente: 1112223'; ws['A2']='Intestazione Conto Corrente: PERSONA INVENTATA'; ws['A3']='Periodo Dal: 01/09/2026 Al: 20/12/2026'; ws['A5']='Saldo Finale: 9.999,99'
+for i,h in enumerate(['Data_Operazione','Data_Valuta','Entrate','Uscite','Descrizione','Descrizione_Completa','Stato']): ws.cell(13,i+1,h)
+T='Compravendita Titoli '
+for k,(a,b,amt,t,f) in enumerate([(12,16,-880.5,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(11,17,-871.2,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(10,16,-865,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(10,2,700.4,T.strip(),T+'ZETA FINTA Qta/Val.nom. 50,000000'),(9,30,5.5,'Dividendo Italia','Div.su 12,000 GAM BOND ACC'),(9,21,-90,'Conferimento Fondo Pensione','FONDO FINTO Rata')]):
+    r=14+k; ws.cell(r,1,d.datetime(2026,a,b)).number_format='dd/mm/yyyy'; ws.cell(r,2,d.datetime(2026,a,b)).number_format='dd/mm/yyyy'; ws.cell(r,3 if amt>0 else 4,amt); ws.cell(r,5,t); ws.cell(r,6,f); ws.cell(r,7,'Contabilizzato')
+wb.save(out+'/finmov.xlsx')

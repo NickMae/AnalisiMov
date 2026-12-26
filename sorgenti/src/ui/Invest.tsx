@@ -7,7 +7,7 @@ import { drop, saveInstrument, saveOp } from '../core/store';
 import { Pacs } from './Pacs';
 import { Amt, Empty, Line, Meter, pct, Seg, Sheet, type View } from './kit';
 
-export interface OpSeed { name: string; date: string; cents: number; fee: number }
+export interface OpSeed { name: string; date: string; cents: number; fee: number; qty?: number }
 type Tab = 'titoli' | 'pac' | 'rendimento' | 'operazioni';
 export function Invest(v: View & { go: (t: string) => void }) {
   const { data } = v; const [tab, setTab] = useState<Tab>('titoli'); const [open, setOpen] = useState<Row | null>(null); const [seed, setSeed] = useState<OpSeed | null>(null);
@@ -52,10 +52,10 @@ function Returns({ data, go }: View & { go: (t: string) => void }) {
     <p className="note">Misure economiche, non fiscali. Non servono per la dichiarazione dei redditi: imposte e zainetto fiscale li calcola la banca.</p></>;
 }
 const TYPES: Record<OpType, string> = { apertura: 'Posizione iniziale', acquisto: 'Acquisto', vendita: 'Vendita', dividendo: 'Dividendo o cedola', commissione: 'Commissione', imposta: 'Imposta trattenuta', frazionamento: 'Frazionamento' };
-function Ops({ db, data, refresh }: View) {
+function Ops({ db, data, refresh, go }: View & { go: (t: string) => void }) {
   const [add, setAdd] = useState(false); const pos = [...data.positions.values()];
   const now = new Map(data.holdings.rows.map((r) => [r.name, r]));
-  return <><p className="lead">Facoltativo. Serve per guadagni realizzati, dividendi e rendimento annuo di ogni titolo, che gli screenshot non contengono.</p><button onClick={() => setAdd(true)}>Aggiungi un'operazione</button>
+  return <><p className="lead">Facoltativo. Serve per guadagni realizzati, dividendi e rendimento annuo di ogni titolo, che gli screenshot non contengono.</p><button onClick={() => setAdd(true)}>Aggiungi un'operazione</button><button className="second" onClick={() => go('storico')}>Storico movimenti Fineco</button>
     {pos.map((p) => { const h = now.get(p.name); const v = p.qty === 0 ? 0 : h?.value ?? null; const last = data.current.map((s) => s.date).sort().at(-1); const q = h ? Number(h.qty.replace(/\./g, '').replace(',', '.')) : null; const same = q !== null && Math.abs(q - p.qty) < 1e-6; const usable = !p.problems.length && (p.qty === 0 || (same && v !== null)); const x = usable ? xirr([...p.flows, ...(v && last ? [{ date: last, cents: v }] : [])]) : null;
       return <section className="card" key={p.name}><h2>{p.name}</h2>{p.declared && <p className="note">Basato su una posizione iniziale dichiarata.</p>}{p.problems.map((t) => <p className="msg bad" key={t}>{t}</p>)}{q !== null && !same && <p className="msg bad">Dalle operazioni risultano {p.qty.toLocaleString('it-IT')} quote, da Fineco {h!.qty}: l'elenco è incompleto.</p>}
         <div className="row"><span>Quote</span><strong>{p.qty.toLocaleString('it-IT')}</strong></div>{p.qty > 0 && <div className="row"><span>Prezzo medio<small>Commissioni comprese{h?.pmc ? `, Fineco ${h.pmc}` : ''}</small></span><strong><Amt c={Math.round(p.cost / p.qty)} /></strong></div>}{v !== null && p.qty > 0 && same && <div className="row"><span>Non realizzato</span><strong><Amt c={v - p.cost} sign /></strong></div>}<div className="row"><span>Realizzato</span><strong><Amt c={p.realised} sign /></strong></div><div className="row"><span>Dividendi e cedole</span><strong><Amt c={p.dividends} /></strong></div><div className="row"><span>Commissioni</span><strong><Amt c={p.fees} /></strong></div>{p.taxes > 0 && <div className="row"><span>Imposte trattenute</span><strong><Amt c={p.taxes} /></strong></div>}<div className="row"><span>Rendimento annuo (XIRR)</span><strong>{x === null ? 'non calcolabile' : pct(x * 100, 2)}</strong></div>
@@ -64,7 +64,7 @@ function Ops({ db, data, refresh }: View) {
 }
 const txt = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 function OpSheet({ db, data, refresh, seed, close }: View & { seed?: OpSeed; close: () => void }) {
-  const [o, setO] = useState({ name: seed?.name ?? '', type: 'acquisto' as OpType, date: seed?.date ?? today(), qty: '', eur: seed ? txt(seed.cents) : '', fees: seed?.fee ? txt(seed.fee) : '', market: '' }); const [err, setErr] = useState('');
+  const [o, setO] = useState({ name: seed?.name ?? '', type: 'acquisto' as OpType, date: seed?.date ?? today(), qty: seed?.qty ? String(seed.qty).replace('.', ',') : '', eur: seed ? txt(seed.cents) : '', fees: seed?.fee ? txt(seed.fee) : '', market: '' }); const [err, setErr] = useState('');
   const set = (k: keyof typeof o) => (e: { target: { value: string } }) => setO({ ...o, [k]: e.target.value }); const needQ = ['apertura', 'acquisto', 'vendita', 'frazionamento'].includes(o.type); const split = o.type === 'frazionamento';
   const save = async () => {
     const qty = needQ ? Number(o.qty.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) : 0; const c = split ? 0 : parseCents(o.eur); const f = o.fees ? parseCents(o.fees) : 0; const m = o.market ? parseCents(o.market) : undefined;
