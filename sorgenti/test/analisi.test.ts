@@ -10,10 +10,11 @@ import { dietz, linked, positions, xirr, type Op } from '../src/core/engine';
 import { movementsCsv } from '../src/core/export';
 import { accountHistory, combine, finecoHistory } from '../src/core/history';
 import { isCard, parseIntesa } from '../src/core/intesa';
+import { totalUsable } from '../src/core/fineco';
 import { finecoTogether } from '../src/core/history';
 import { byClass, effective, monthlyFor, project, rebalance, rowsOf, suggest } from '../src/core/invest';
 import { reconcile } from '../src/core/reconcile';
-import { integrity, saveOverride, saveRule, setBalance, wipe, write } from '../src/core/store';
+import { integrity, moveSnapshot, saveOverride, saveRule, saveSnapshot, setBalance, wipe, write } from '../src/core/store';
 import { accounts, covered, latest, portfolioAll, withFineco } from '../src/core/wealth';
 import { readWorkbook } from '../src/core/xlsx';
 
@@ -63,6 +64,14 @@ describe('categorie automatiche', () => {
     expect(cat(m, [{ key: k[0], cat: 'casa' }, { key: k[1], cat: 'auto' }])[2].cat).toBe('altro');
   });
   it('un importo fisso mensile sconosciuto diventa abbonamento, il resto resta da scegliere', () => { const l = cat([...one('Zzyx Qwerty'), ...one('Kkk Jjj')]); const a = adopt(l, new Set([l[0].key]), DEFAULTS); expect(a[0]).toMatchObject({ cat: 'abbonamenti', by: 'fissa' }); expect(unknown(a).map((x) => x.shop)).toEqual(['kkk jjj']); });
+});
+describe('titoli per conto', () => {
+  it('solo il totale, spostamento di conto e integrita', async () => {
+    const db = new ProvaDB('conti', 5); const id = (await saveSnapshot(db, '2026-01-01', [], [], { valueCents: 50000, gainCents: 5000 })) as number; const all = async () => latest(await db.snapshots.toArray());
+    expect(portfolioAll(await all())).toMatchObject({ value: 50000, gain: 5000, exact: true, gap: 5000 }); expect(rowsOf(await all(), [])).toMatchObject({ rows: [], total: 50000, other: 50000 });
+    await moveSnapshot(db, id, 'Fineco:b'); expect((await all())[0].account).toBe('Fineco:b'); expect((await integrity(db)).intact).toBe(true); await moveSnapshot(db, id); expect((await all())[0].account).toBeUndefined(); expect((await integrity(db)).intact).toBe(true); db.close();
+  });
+  it('il totale a mano vale senza percentuale, ma se c e deve tornare', () => { expect([{ value: '500,00', gain: '50,00', pct: '' }, { value: '500,00', gain: '50,00', pct: '11,11' }, { value: '500,00', gain: '50,00', pct: '30,00' }, { value: '', gain: '', pct: '' }].map(totalUsable)).toEqual([true, true, false, false]); });
 });
 describe('piu conti Fineco e fondo pensione', () => {
   const snap = (id: number, date: string, v: number, account?: string, holdings: { name: string; qty: string; gainCents: number; pct: string; edited: boolean; valueCents: number }[] = []) => ({ id, date, at: date, images: [], hash: '', holdings, total: { valueCents: v, gainCents: 0 }, ...(account ? { account } : {}) }); const F = 'Conto Fineco', B = 'Fineco:b'; const h = (name: string, v: number) => ({ name, qty: '2', gainCents: 10, pct: '1,00', edited: false, valueCents: v });

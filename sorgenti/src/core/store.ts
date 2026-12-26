@@ -41,6 +41,12 @@ export async function saveSnapshot(db: ProvaDB, date: string, images: string[], 
   const hash = await hashSnapshot(data);
   return write(db, () => db.snapshots.add({ ...data, at: new Date().toISOString(), hash } as Snapshot));
 }
+/** Corregge il conto di una fotografia assegnata a quello sbagliato. `account` assente: il primo conto. */
+export async function moveSnapshot(db: ProvaDB, id: number, account?: string) {
+  const s = await db.snapshots.get(id); if (!s) return;
+  const next: Snapshot = { ...s }; if (account) next.account = account; else delete next.account;
+  next.hash = await hashSnapshot(next); await write(db, () => db.snapshots.put(next));
+}
 export const removeSnapshot = (db: ProvaDB, id: number) => write(db, () => db.snapshots.delete(id));
 /** Il saldo piu' recente guida i calcoli; tutti restano nello storico. `computed`: quanto prevedeva l'app per quella data. */
 export const setBalance = (db: ProvaDB, account: string, cents: number, date: string, computed: number | null = null) => write(db, async () => {

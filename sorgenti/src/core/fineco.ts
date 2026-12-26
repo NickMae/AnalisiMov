@@ -55,6 +55,8 @@ export function totalOk(t: Total): boolean {
   const [v, g, p] = [parseCents(t.value), parseCents(t.gain), parseCents(t.pct)];
   return v !== null && g !== null && p !== null && fits(g, v - g, p);
 }
+/** Totale scritto a mano: la percentuale e' facoltativa, ma se c'e' deve tornare. */
+export const totalUsable = (t: Total) => { const v = parseCents(t.value), g = parseCents(t.gain); return t.pct.trim() ? totalOk(t) : v !== null && v > 0 && g !== null && v - g > 0; };
 export function doubts(d: Draft): string[] {
   const o: string[] = [];
   if (!d.name.trim()) o.push('nome mancante');
