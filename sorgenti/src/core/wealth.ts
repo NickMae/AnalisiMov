@@ -4,6 +4,8 @@ import type { Outcome } from './reconcile';
 export const FINECO = 'Conto Fineco';
 /** Il primo conto Fineco ha un nome fisso, gli altri iniziano con "Fineco:". Il fondo pensione e' un saldo a parte dello stesso conto. */
 export const isFineco = (id: string) => id === FINECO || id.startsWith('Fineco:');
+/** Investimento tenuto in Intesa: stesse regole di un conto titoli, cioe' il valore scritto comprende tutto e non si somma due volte. */
+export const isFund = (id: string) => id.startsWith('Fineco:intesa-');
 export const pensionOf = (id: string) => id + '|pensione';
 export const JAR = 'Salvadanaio Intesa';
 export interface AccountLine { id: string; cents: number | null; asOf: string | null; declared?: Balance; moved: number; gap: boolean }

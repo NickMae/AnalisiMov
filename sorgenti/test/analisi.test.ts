@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { alerts, byCategory, forecast, fullMonths, inMonth, insights, monthsOf, recurring, refunds, totals } from '../src/core/analysis';
 import { amountAt, instalments, nextOne, status, type Pac } from '../src/core/pac';
 import { coverage, overall, plan, STRESS } from '../src/core/check';
-import { dossierFor, parseDossiers, propose, validIsin } from '../src/core/propose';
+import { recent, dossierFor, parseDossiers, propose, validIsin } from '../src/core/propose';
 import { linkOf, mergeMoves, parseFinecoMoves, rhythm, suggestTitle, summary } from '../src/core/finmov';
 import { type RawRow } from '../src/core/db';
-import { archive, removeFinAccount, saveFinAccount } from '../src/core/store';
+import { archive, removeFinAccount, resetAdvice, saveFund, saveInstrument, saveSetting, saveFinAccount } from '../src/core/store';
 import { load } from '../src/ui/useData';
 import { match, priced } from '../src/core/pac';
+import { changes } from '../src/core/changes';
+import { parseFund } from '../src/core/fund';
 import { folioTips, monthlyOut, pension, RATES, tips } from '../src/core/advice';
 import { adopt, classify, DEFAULTS, shopOf, unknown, type Override, type Rule } from '../src/core/categories';
 import { build, company, guess, num, overlap, readTable, xray, type Composition } from '../src/core/composition';
@@ -122,7 +124,7 @@ describe('proposte', () => {
   const ok = { isin: 'US0378331005', name: 'Alfa', match: 'Alfa Fund', date: '2026-01-01', checked: true, ter: 0.2, good: ['a'], bad: ['b'], watch: ['c'], ask: '?', sources: ['d'] }; const file = (t: object) => JSON.stringify({ tipo: 'schede-titoli', versione: 1, titoli: [t] });
   it('senza una regola non propone di comprare o vendere', () => { const p = propose(r, {}, 1000000, []); expect([p.kind, p.cents]).toEqual(['decidi', 0]); expect(propose(r, { again: 'si' }, 1000000, []).kind).toBe('decidi'); });
   it('riduci, aumenta, tieni, uscita: importi, quote e tasse', () => { expect(propose(r, { target: 5 }, 1000000, [])).toMatchObject({ kind: 'riduci', cents: 50000, qty: 5, tax: 2600 }); expect(propose(r, { target: 20 }, 1000000, [])).toMatchObject({ kind: 'aumenta', cents: 100000, tax: 0 }); expect(propose(r, { target: 11 }, 1000000, []).kind).toBe('tieni'); expect(propose(r, { target: 20, again: 'no' }, 1000000, [])).toMatchObject({ kind: 'esci', cents: 100000, tax: 5200 }); expect(propose({ ...r, value: null }, { target: 5 }, 1000000, []).kind).toBe('decidi'); expect(propose({ ...r, gain: -5 }, { target: 5 }, 1000000, []).tax).toBe(0); });
-  it('ISIN e schede: controllo, abbinamento, file sbagliati', () => { expect(validIsin('US0378331005')).toBe(true); expect(validIsin('US0378331006')).toBe(false); expect(validIsin('us0378331005')).toBe(false); const l = parseDossiers(file(ok)); expect(dossierFor('ALFA FUND (Acc)', undefined, l)!.isin).toBe('US0378331005'); expect(dossierFor('Beta', undefined, l)).toBeNull(); expect(dossierFor('Beta', 'US0378331005', l)!.name).toBe('Alfa'); for (const bad of ['x', '{}', file({ ...ok, isin: 'US0378331006' }), file({ ...ok, good: 'a' }), file({ ...ok, ter: 'a' })]) expect(() => parseDossiers(bad)).toThrow(); });
+  it('ISIN e schede: controllo, abbinamento, file sbagliati', () => { expect(validIsin('US0378331005')).toBe(true); expect(validIsin('US0378331006')).toBe(false); expect(validIsin('us0378331005')).toBe(false); const l = parseDossiers(file(ok)); expect(dossierFor('ALFA FUND (Acc)', undefined, l)!.isin).toBe('US0378331005'); expect(dossierFor('Beta', undefined, l)).toBeNull(); expect(dossierFor('Beta', 'US0378331005', l)!.name).toBe('Alfa'); expect(l[0].events).toEqual([]); const n = parseDossiers(file({ ...ok, sell: ['s'], events: [{ date: '2026-01-01', side: 'pro', text: 'a' }, { date: '2026-03-01', side: 'contro', text: 'b' }] }))[0]; expect(n.events.map((e) => e.text)).toEqual(['b', 'a']); expect(recent(n, '2026-03-20').length).toBe(1); for (const bad of [file({ ...ok, events: [{ date: 'x', side: 'pro', text: 'a' }] }), file({ ...ok, events: [{ date: '2026-01-01', side: 'su', text: 'a' }] }), 'x', '{}', file({ ...ok, isin: 'US0378331006' }), file({ ...ok, good: 'a' }), file({ ...ok, ter: 'a' })]) expect(() => parseDossiers(bad)).toThrow(); });
 });
 describe('movimenti Fineco', () => {
   const ser = (iso: string) => String((Date.parse(iso) - Date.UTC(1899, 11, 30)) / 86400000); type M = [string, number, string, string, string?];
@@ -148,6 +150,31 @@ describe('movimenti Fineco', () => {
     const strip = ({ finImports: _f, moves: _m, rows: _r, ...rest }: Awaited<ReturnType<typeof load>>) => JSON.stringify(rest, (_, v) => (typeof v === 'function' ? undefined : v instanceof Map ? [...v] : v)); const before = strip(await load(db));
     const wb = { sheets: [{ name: 'Movimenti', rows: sheet(L) }], date1904: false }; await archive(db, 'fineco-conto', 'a.xlsx', new Uint8Array([1]), wb); await archive(db, 'fineco-conto', 'b.xlsx', new Uint8Array([2]), wb, 'Fineco:b'); const d = await load(db); expect(d.moves.length).toBe(24); expect(d.imports.length).toBe(0); expect(strip(d)).toBe(before); expect((await integrity(db)).intact).toBe(true);
     await removeFinAccount(db, 'Fineco:b'); expect((await load(db)).moves.length).toBe(12); expect((await integrity(db)).intact).toBe(true); await db.delete();
+  });
+});
+describe('cosa e cambiato e ripartenza', () => {
+  const h = (name: string, qty: string, gain: number, value: number) => ({ name, qty, gainCents: gain, pct: '1', edited: false, valueCents: value }); const s = (id: number, date: string, holdings: ReturnType<typeof h>[], account?: string) => ({ id, date, at: date + 'T0' + id, images: [], holdings, hash: '', ...(account ? { account } : {}) });
+  it('separa mercato da acquisti e segnala le vendite', () => {
+    expect(changes([s(1, '2026-01-01', [h('A', '10', 1000, 11000)])])).toBeNull(); const a = changes([s(1, '2026-01-01', [h('A', '10', 1000, 11000)]), s(2, '2026-02-01', [h('A', '12', 1600, 14000), h('N', '1', -50, 950)])])!; expect([a.before, a.after, a.market, a.moved, a.partial]).toEqual([11000, 14950, 550, 3400, false]);
+    const b = changes([s(1, '2026-01-01', [h('A', '10', 1000, 11000), h('B', '5', 200, 5200)]), s(2, '2026-02-01', [h('A', '4', 500, 4500)])])!; expect([b.market, b.partial, b.titles.map((t) => t.kind).sort()]).toEqual([0, true, ['ridotto', 'uscito']]);
+    expect(changes([s(1, '2026-01-01', [h('A', '1', 0, 100)]), s(2, '2026-01-01', [h('A', '1', 5, 105)])])).toBeNull(); expect(changes([s(1, '2026-01-01', [h('A', '1', 0, 100)]), s(2, '2026-02-01', [h('A', '1', 0, 100)], 'Fineco:b')])).toBeNull();
+  });
+  it('rigenera: cancella solo le risposte scelte', async () => {
+    const db = new ProvaDB('azzera'); for (const k of ['visti', 'esame', 'pac', 'schede']) await saveSetting(db, k, { x: 1 }); await saveInstrument(db, { name: 'A', isin: 'US0378331005', ter: 0.2, target: 5, again: 'no', why: 'z' }); await resetAdvice(db, ['visti', 'esame'], false); expect((await db.settings.toCollection().primaryKeys()).sort()).toEqual(['pac', 'schede']); expect((await db.instruments.get('A'))!.target).toBe(5);
+    await resetAdvice(db, [], true); expect(await db.instruments.get('A')).toEqual({ name: 'A', isin: 'US0378331005', ter: 0.2 }); expect((await integrity(db)).intact).toBe(true); await db.delete();
+  });
+});
+describe('investimento in Intesa', () => {
+  // 20,5 quote a 48,732 = 999,01; carico 990,07; valori inventati.
+  const page = (o: { v?: string; g?: string; c?: string; p?: string; q?: string } = {}) => ['23:27', 'Dettaglio fondo', 'Controvalore e U/P totale', o.v ?? '999,01 €', o.g ?? '+0,90% T  +8,94 €', 'Controvalore di carico fiscale', o.c ?? '990 o7<€', 'Valore ultima quota (18.11.2026)', o.p ?? '48 732 €', 'Quote Possedute', o.q ?? '20,500', 'Prezzo medio fiscale'].join('\n');
+  it('legge Dettaglio fondo, ripara i decimali e controlla i conti', () => {
+    expect(parseFund(page())).toEqual({ value: 99901, gain: 894, qty: '20,5', date: '2026-11-18', checked: true }); expect(parseFund(page({ q: '21,500' }))!.checked).toBe(false); expect(parseFund(page({ g: '+8,99 €' }))!.checked).toBe(false); expect(parseFund(page({ g: '-0,90% -8,94 €', c: '1.007,95 €' }))).toMatchObject({ gain: -894, checked: true }); expect(parseFund(page({ g: '' }))).toMatchObject({ gain: 894, checked: false }); expect(parseFund(page({ v: 'boh' }))).toBeNull(); expect(parseFund('altro')).toBeNull();
+  });
+  it('valore contato una volta, aggiornabile, eliminabile senza residui', async () => {
+    const db = new ProvaDB('fondo'); await setBalance(db, 'Conto Fineco', 2000000, '2026-06-20'); const id = 'Fineco:intesa-x'; await saveFund(db, id, 'Fondo Finto', { value: 100000, gain: 5000, qty: '', date: '2026-06-20' }); let d = await load(db);
+    expect([d.total, d.each.get(id)!.cash, d.each.get(id)!.titles, d.holdings.rows[0].name, d.holdings.rows[0].gain]).toEqual([2100000, 0, 100000, 'Fondo Finto', 5000]);
+    await saveFund(db, id, 'Fondo Finto', { value: 112000, gain: 7000, qty: '', date: '2026-07-20' }); await saveFund(db, id, 'Fondo Finto', { value: 113000, gain: 8000, qty: '', date: '2026-07-20' }); d = await load(db); expect([d.total, d.snapshots.length, d.statements.length]).toEqual([2113000, 2, 3]); expect(changes(d.snapshots)).toMatchObject({ market: 3000, moved: 10000 }); expect((await integrity(db)).intact).toBe(true);
+    await removeFinAccount(db, id); d = await load(db); expect([d.total, d.snapshots.length]).toEqual([2000000, 0]); expect((await integrity(db)).intact).toBe(true); await db.delete();
   });
 });
 describe('nessuna uscita di dati', () => {

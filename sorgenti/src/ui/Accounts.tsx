@@ -3,7 +3,9 @@ import type { ProvaDB } from '../core/db';
 import { message } from '../core/errors';
 import { day, euro, parseCents, today } from '../core/money';
 import { decide, removeFinAccount, saveFinAccount, saveSetting, setBalance } from '../core/store';
-import { FINECO, isFineco, JAR, pensionOf, type AccountLine } from '../core/wealth';
+import { FundSheet } from './Fund';
+import { savedPacs } from './Pacs';
+import { FINECO, isFineco, isFund, JAR, pensionOf, type AccountLine } from '../core/wealth';
 import { Amt, type View } from './kit';
 
 export function label(id: string, names: Map<string, string>): string {
@@ -12,7 +14,7 @@ export function label(id: string, names: Map<string, string>): string {
 }
 export function Accounts({ db, data, refresh, titles }: View & { titles: (id: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null); const [msg, setMsg] = useState(''); const [name, setName] = useState<{ id: string; v: string } | null>(null);
-  const { lines, outcome: o, names } = data; const bank = lines.filter((l) => !isFineco(l.id)), fin = lines.filter((l) => isFineco(l.id));
+  const { lines, outcome: o, names } = data; const bank = lines.filter((l) => !isFineco(l.id)), all = lines.filter((l) => isFineco(l.id)), fin = all.filter((l) => !isFund(l.id)), funds = all.filter((l) => isFund(l.id)); const [fund, setFund] = useState<string | null | undefined>();
   const at = (id: string, d: string) => { const l = lines.find((x) => x.id === id); return l && l.declared && d === l.asOf && !l.gap && !isFineco(id) ? l.cents : null; };
   const form = (l: AccountLine) => <BalanceForm key={l.id} db={db} line={l} title={label(l.id, names)} pension={data.each.get(l.id)?.pension ?? null} expected={at} done={async (t) => { setEdit(null); setMsg(t); await refresh(); }} cancel={() => setEdit(null)} />;
   const start = (id: string) => { setMsg(''); setEdit(id); };
@@ -24,6 +26,8 @@ export function Accounts({ db, data, refresh, titles }: View & { titles: (id: st
       <button className="second" onClick={() => titles(l.id)}>{f.titles === null ? 'Aggiungi i suoi titoli' : 'Aggiorna i suoi titoli'}</button>
       {name?.id === l.id ? <><label className="field">Nome del conto<input value={name.v} onChange={(e) => setName({ id: l.id, v: e.target.value })} /></label><div className="two"><button disabled={!name.v.trim()} onClick={async () => { await saveFinAccount(db, l.id, name.v.trim()); setName(null); await refresh(); }}>Salva il nome</button><button className="plain" onClick={() => setName(null)}>Annulla</button></div>{l.id !== FINECO && <button className="plain" onClick={async () => { if (confirm('Eliminare questo conto con i suoi saldi e i suoi screenshot?')) { await removeFinAccount(db, l.id); setName(null); await refresh(); } }}>Elimina il conto</button>}</> : <button className="plain" onClick={() => setName({ id: l.id, v: label(l.id, names) })}>Rinomina</button>}</>}</section>; })}
     <button className="second" onClick={async () => { const id = 'Fineco:' + Date.now().toString(36); await saveFinAccount(db, id, `Fineco ${fin.length + 1}`); await refresh(); setName({ id, v: `Fineco ${fin.length + 1}` }); }}>Aggiungi un conto Fineco</button>
+    {funds.map((l) => { const x = data.each.get(l.id)!; return <section className="card" key={l.id} data-account={l.id}><div className="row"><span><strong>{label(l.id, names)}</strong><small>Investimento in Intesa{x.asOf ? `, al ${day(x.asOf)}` : ''}</small></span><strong>{x.cents === null ? '' : <Amt c={x.cents} />}</strong></div><button className="second" onClick={() => setFund(l.id)}>Aggiorna il valore</button><button className="plain" onClick={async () => { if (confirm('Eliminare questo investimento, i suoi valori e il suo PAC?')) { await saveSetting(db, 'pac', savedPacs(data).filter((p) => p.account !== l.id)); await removeFinAccount(db, l.id); await refresh(); } }}>Elimina</button></section>; })}
+    <button className="second" onClick={() => setFund(null)}>Aggiungi un investimento Intesa</button>{fund !== undefined && <FundSheet db={db} data={data} refresh={refresh} id={fund} close={() => setFund(undefined)} />}
     {data.fineco.pension !== null && <section className="card"><h2>Fondo pensione</h2><p>È {data.withPension ? 'compreso nel' : 'escluso dal'} patrimonio.</p><button className="second" onClick={async () => { await saveSetting(db, 'pensione', !data.withPension); await refresh(); }}>{data.withPension ? 'Escludilo dal patrimonio' : 'Includilo nel patrimonio'}</button></section>}
     {data.statements.length > 0 && <section className="card"><details><summary>Saldi scritti: {data.statements.length}</summary>{[...data.statements].sort((a, b) => b.date.localeCompare(a.date)).map((s) => <div className="row" key={s.id}><span>{label(s.account, names)}<small>{day(s.date)}{s.computed !== null ? (s.computed === s.cents ? ', quadrato' : <>, l'app prevedeva <Amt c={s.computed} /></>) : ''}</small></span><strong><Amt c={s.cents} /></strong></div>)}</details></section>}
     {o.joined.length > 0 && <section className="card"><details><summary>{o.joined.length} righe unite</summary>{o.joined.slice(0, 200).map((p) => <div className="row" key={p.key}><span>{p.keep.title}<small>{p.why}. {p.decided ? 'Confermata da te' : 'Certa'}</small></span><button className="plain" onClick={async () => { await decide(db, p.key, false); await refresh(); }}>Separa</button></div>)}</details></section>}

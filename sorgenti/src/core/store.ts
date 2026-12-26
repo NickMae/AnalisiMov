@@ -64,6 +64,19 @@ export const saveOp = (db: ProvaDB, o: Omit<Op, 'id'>) => write(db, () => db.ops
 export const saveComposition = (db: ProvaDB, c: Omit<Composition, 'id'>) => write(db, async () => { await db.compositions.where('holding').equals(c.holding).delete(); await db.compositions.add(c as Composition); });
 export const saveGoal = (db: ProvaDB, g: Omit<Goal, 'id'> & { id?: number }) => write(db, () => db.goals.put(g as Goal));
 export const saveSetting = (db: ProvaDB, key: string, value: unknown) => write(db, () => db.settings.put({ key, value }));
+/** Riporta i consigli allo stato iniziale. I dati importati non cambiano; `titles` toglie anche pesi, risposte e motivi scritti sui titoli, non ISIN, classe e TER. */
+export const resetAdvice = (db: ProvaDB, keys: string[], titles: boolean) => write(db, async () => {
+  await db.settings.bulkDelete(keys);
+  if (titles) for (const i of await db.instruments.toArray()) { const { target: _t, again: _a, why: _w, ...rest } = i; await db.instruments.put(rest); }
+});
+/** Valore di un fondo Intesa: fotografia con un solo titolo e saldo uguale, nella stessa transazione. */
+export async function saveFund(db: ProvaDB, id: string, name: string, v: { value: number; gain: number; qty: string; date: string }) {
+  const pct = ((v.gain / (v.value - v.gain)) * 100).toFixed(2).replace('.', ','); const data = { date: v.date, images: [], holdings: [{ name, qty: v.qty, gainCents: v.gain, pct, edited: true, valueCents: v.value, costCents: v.value - v.gain, type: 'Fondo' }], total: { valueCents: v.value, gainCents: v.gain }, account: id };
+  const hash = await hashSnapshot(data); await write(db, async () => {
+    const at = new Date().toISOString(); await db.finAccounts.put({ id, name }); await db.snapshots.filter((s) => s.account === id && s.date === v.date).delete(); await db.snapshots.add({ ...data, at, hash } as unknown as Snapshot);
+    await db.balances.put({ account: id, cents: v.value, date: v.date, at }); await db.statements.where('account').equals(id).filter((s) => s.date === v.date).delete(); await db.statements.add({ account: id, cents: v.value, date: v.date, at, computed: null } as never);
+  });
+}
 export const saveFinAccount = (db: ProvaDB, id: string, name: string) => write(db, () => db.finAccounts.put({ id, name }));
 /** Elimina un conto Fineco aggiunto, con i suoi saldi e le sue fotografie. */
 export const removeFinAccount = (db: ProvaDB, id: string) => write(db, async () => {
