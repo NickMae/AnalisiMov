@@ -1,0 +1,70 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ProvaDB } from '../core/db';
+import { checks, isStandalone, recordLaunch, type Check } from '../core/device';
+import { Accounts } from './Accounts';
+import { Analysis } from './Analysis';
+import { BackupView } from './BackupView';
+import { FilesView } from './FilesView';
+import { Home } from './Home';
+import { Invest } from './Invest';
+import { Categories, More, Rules } from './More';
+import { Spend } from './Spend';
+import { TestView } from './TestView';
+import { load, type Data } from './useData';
+
+const db = new ProvaDB();
+let launch: Promise<unknown> | undefined;
+const TABS = { home: 'Home', spese: 'Spese', investi: 'Titoli', analisi: 'Analisi', altro: 'Altro' } as const;
+const ICONS: Record<keyof typeof TABS, string> = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', spese: 'M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2zM8.5 9h7M8.5 13h5', investi: 'M4 20V10M10 20V4M16 20v-8M21 20H3', analisi: 'M12 3a9 9 0 1 0 9 9h-9zM16 3.5A9 9 0 0 1 20.500 8H16z', altro: 'M5 12h.01M12 12h.01M19 12h.01' };
+
+export function App() {
+  const [tab, setTab] = useState<string>('home');
+  const [list, setList] = useState<Check[] | null>(null);
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState(false);
+  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const installed = isStandalone();
+
+  const refresh = useCallback(async () => { setData(await load(db)); setList(await checks(db)); }, []);
+  useEffect(() => {
+    if (installed) (launch ??= recordLaunch(db)).then(refresh).catch(() => setError(true));
+    if (!('serviceWorker' in navigator)) return;
+    let reloading = false;
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+      const look = () => { if (reg.waiting && navigator.serviceWorker.controller) setWaiting(reg.waiting); };
+      look();
+      reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', look));
+      reg.update().catch(() => undefined);
+    }).catch(() => undefined);
+  }, [installed, refresh]);
+
+  if (!installed) return <Install />;
+  const go = (t: string) => { setTab(t); scrollTo(0, 0); };
+  const v = data && { db, data, refresh }; const root = tab in TABS ? tab : 'altro';
+  return (
+    <div className={data?.settings.get('privacy') ? 'priv' : ''}>
+      <main>
+        {waiting && <section className="card warn"><h2>Nuova versione pronta</h2><p>Prima crea un backup. I dati restano nel database, ma è la tua rete di sicurezza.</p><button onClick={() => waiting.postMessage('ATTIVA')}>Aggiorna ora</button></section>}
+        {error && <section className="card bad" role="alert"><h2>Archivio non disponibile</h2><p>Il database non si apre. Non cancellare l'app: chiudila e riaprila.</p></section>}
+        {!data && !error && <p className="lead" role="status">Controllo dei dati in corso…</p>}
+        {!(tab in TABS) && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
+        {v && tab === 'home' && <Home {...v} go={go} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
+        {v && tab === 'importa' && <FilesView {...v} />}{v && tab === 'conti' && <Accounts {...v} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
+        {data && tab === 'backup' && <BackupView db={db} rows={data.rows} hasData={data.rows + data.statements.length + data.ops.length > 0} refresh={refresh} />}
+        {tab === 'prove' && <TestView db={db} list={list} refresh={refresh} />}
+      </main>
+      <nav aria-label="Principale">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => <button key={t} aria-current={root === t ? 'page' : undefined} onClick={() => go(t)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[t]} /></svg>{TABS[t]}</button>)}</nav>
+    </div>
+  );
+}
+function Install() {
+  return (
+    <main>
+      <h1>Aggiungi l'app alla schermata Home</h1>
+      <p className="lead">Dentro una scheda del browser i dati potrebbero essere cancellati. Per questo l'app funziona solo una volta installata.</p>
+      <ol className="card steps"><li>In Chrome tocca l'icona Condividi nella barra dell'indirizzo. In Safari tocca Condividi</li><li>Scegli "Aggiungi alla schermata Home"</li><li>Lascia attivo "Apri come app web", se compare</li><li>Apri l'app dalla nuova icona, con la rete attiva la prima volta</li></ol>
+    </main>
+  );
+}

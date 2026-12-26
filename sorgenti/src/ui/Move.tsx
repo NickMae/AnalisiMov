@@ -1,0 +1,31 @@
+import { useState } from 'react';
+import type { Item } from '../core/categories';
+import { day } from '../core/money';
+import { ownKey } from '../core/reconcile';
+import { decide, saveOverride, saveRule } from '../core/store';
+import { Amt, Sheet, type View } from './kit';
+
+export function MoveRow({ i, data, open }: { i: Item; data: View['data']; open: (i: Item) => void }) {
+  const c = data.cats.find((x) => x.id === i.cat);
+  return <button className="mv" onClick={() => open(i)}><i className="pin" style={{ background: c?.color }} /><span className="grow">{i.label}<small>{day(i.date)}, {c?.name}{i.booked ? '' : ', in attesa'}{i.refundOf ? ', rimborso' : ''}{i.note ? `, ${i.note}` : ''}</small></span><strong className={i.cents > 0 ? 'up' : ''}><Amt c={i.cents} /></strong></button>;
+}
+export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; close: () => void }) {
+  const [cat, setCat] = useState(i.cat); const [note, setNote] = useState(i.note ?? '');
+  const same = data.items.filter((x) => x.shop === i.shop && x.kind === i.kind);
+  const src = i.refundOf ? data.items.find((x) => x.key === i.refundOf) : undefined;
+  const run = async (f: () => Promise<unknown>) => { await f(); await refresh(); close(); };
+  const by = { te: 'Scelta da te', regola: 'Da una tua regola', appresa: 'Appresa dalle tue correzioni', banca: 'Dalla categoria della banca', nome: 'Riconosciuta dal nome', fissa: 'Importo fisso ogni mese: trattato come abbonamento', nessuna: 'Nessuna corrispondenza: da scegliere' }[i.by];
+  return <Sheet title={i.label} close={close}>
+    <div className="big"><Amt c={i.cents} /></div><p className="note">{day(i.date)}{i.booked ? '' : ', in attesa di contabilizzazione'}. {i.details}</p>
+    <label className="field">Categoria<select id="cat" value={cat} onChange={(e) => setCat(e.target.value)}>{data.cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+    {cat === i.cat ? <p className="note">{by}.</p> : <div className="stack">
+      <button onClick={() => run(() => saveRule(db, 'm:' + i.shop, cat, same.map((x) => x.key)))}>Applica a tutti i {same.length} di questo esercente e ai futuri</button>
+      <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, cat }))}>Cambia solo questo</button></div>}
+    {i.kind === 'bonifico' && <div className="stack"><p className="note">Se è verso un tuo conto non è una spesa. La scelta vale per {same.length === 1 ? 'questo bonifico' : `tutti i ${same.length} bonifici`} allo stesso destinatario e per i futuri.</p>
+      {(['fineco', 'altro'] as const).map((to) => <button className="second" key={to} onClick={() => run(async () => { for (const x of same) if (x.over?.to || x.over?.cat) await saveOverride(db, { key: x.key, to: undefined, cat: undefined }); await saveRule(db, 't:' + i.shop, to); })}>{(to === 'fineco') === i.toFineco && i.inner ? '✓ ' : ''}{to === 'fineco' ? 'Verso un mio conto Fineco' : 'Verso un altro mio conto'}</button>)}
+      {i.inner && <button className="plain" onClick={() => run(async () => { for (const x of same) { if (x.over?.to) await saveOverride(db, { key: x.key, to: undefined }); if (data.outcome.own.has(x.key)) await decide(db, ownKey(x), null); } await saveRule(db, 't:' + i.shop, null); })}>Non è un trasferimento interno</button>}</div>}
+    {src && <div className="stack"><p>Rimborso di {src.label} del {day(src.date)}.</p><button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, refundOf: undefined, notRefund: true }))}>Scollega</button></div>}
+    <label className="field">Nota<input value={note} onChange={(e) => setNote(e.target.value)} /></label>{note !== (i.note ?? '') && <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, note: note.trim() || undefined }))}>Salva la nota</button>}
+    <p className="note">Riga {i.row} del file originale. {same.length} movimenti con questo esercente.{data.outcome.fees.has(i.key) ? ' Commissione collegata al pagamento dallo stesso codice della banca.' : ''}</p>
+  </Sheet>;
+}
