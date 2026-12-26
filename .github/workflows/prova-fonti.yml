@@ -1,34 +1,80 @@
-# Controlla solo se alcune fonti pubbliche sono leggibili. Nessun dato personale, nessun titolo, nessuna scrittura.
+# Controlla solo se alcune fonti pubbliche sono leggibili. Nessun dato personale, nessuna scrittura.
 name: Prova fonti pubbliche
 on: { push: { branches: [prova-radar] } }
 permissions: {}
 jobs:
   prova:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
       - run: |
-          t(){ printf '%s | ' "$1"; curl -sL -m 20 -A "AnalisiMov/1.0 (NickMae@users.noreply.github.com)" -H 'Accept: application/rss+xml,application/xml,application/json,*/*' -D /tmp/h -o /tmp/o -w '%{http_code} %{size_download} byte' "$2" || printf errore; printf ' | cors: %s | voci: %s | %s\n' "$(grep -i '^access-control-allow-origin' /tmp/h | tail -1 | cut -d: -f2- | tr -d '\r\n')" "$(grep -oiE '<(item|entry)[ >]' /tmp/o | wc -l)" "$(head -c 60 /tmp/o | tr '\n\r' '  ')"; }
-          t "SEC 8-K" "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom"
-          t "SEC comunicati" "https://www.sec.gov/news/pressreleases.rss"
-          t "SEC indice giornaliero" "https://www.sec.gov/Archives/edgar/daily-index/"
-          t "SEC dati" "https://data.sec.gov/submissions/CIK0000320193.json"
-          t "PR Newswire" "https://www.prnewswire.com/rss/news-releases-list.rss"
-          t "PR Newswire finanza" "https://www.prnewswire.com/rss/financial-services-latest-news/financial-services-latest-news-list.rss"
-          t "GlobeNewswire" "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire"
-          t "GlobeNewswire Europa" "https://www.globenewswire.com/RssFeed/region/Europe"
-          t "EQS" "https://www.eqs-news.com/feed/"
-          t "Euronext" "https://live.euronext.com/en/rss/company-news"
-          t "BCE comunicati" "https://www.ecb.europa.eu/rss/press.html"
-          t "BCE cambi" "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
-          t "BCE dati" "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=5&format=jsondata"
-          t "Consob" "https://www.consob.it/web/consob/rss"
-          t "ESMA" "https://www.esma.europa.eu/rss.xml"
-          t "FDA" "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml"
-          t "EMA" "https://www.ema.europa.eu/en/news.xml"
-          t "Commissione UE" "https://ec.europa.eu/commission/presscorner/api/rss?language=en"
-          t "Difesa USA contratti" "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10"
-          t "Investegate" "https://www.investegate.co.uk/Rss.aspx"
-          t "BusinessWire" "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeEFpRWg=="
-          t "Google News" "https://news.google.com/rss/search?q=earnings&hl=en-US&gl=US&ceid=US:en"
-          t "Nasdaq Nordic" "https://api.news.eu.nasdaq.com/news/query.action?type=json&showAttachments=true&showCnsSpecific=true&showCompany=true&limit=5"
+          t(){ printf 'ESITO %s | ' "$1"; curl -sL -m 15 -A "AnalisiMov/1.0 (NickMae@users.noreply.github.com)" -o /tmp/o -w '%{http_code}' "$2" || printf errore; printf ' | voci %s | %s | %s\n' "$(grep -oiE '<(item|entry)[ >]' /tmp/o | wc -l)" "$2" "$(grep -oiE '<(pubDate|updated|published)>[^<]*' /tmp/o | head -2 | tail -1)"; }
+          t 'ABT' 'https://abbott.mediaroom.com/news-releases?pagetemplate=rss'
+          t 'ABT' 'https://abbott.mediaroom.com/index.php?s=43&pagetemplate=rss'
+          t 'ABT' 'https://www.abbottinvestor.com/rss/news-releases.xml'
+          t 'SNY' 'https://www.sanofi.com/en/media-room/press-releases/rss'
+          t 'SNY' 'https://www.sanofi.com/en/rss/press-releases'
+          t 'SNY' 'https://www.sanofi.com/assets/feeds/press-releases-en.xml'
+          t 'QBTS' 'https://www.dwavequantum.com/rss'
+          t 'QBTS' 'https://ir.dwavesys.com/rss/news-releases.xml'
+          t 'QBTS' 'https://ir.dwavequantum.com/rss/news-releases.xml'
+          t 'QBTS' 'https://www.dwavequantum.com/company/newsroom/press-releases/rss'
+          t 'QBTS' 'https://ir.dwavequantum.com/rss/pressrelease.aspx'
+          t 'IONQ' 'https://investors.ionq.com/rss/news-releases.xml'
+          t 'IONQ' 'https://investors.ionq.com/rss/pressrelease.aspx'
+          t 'IONQ' 'https://www.ionq.com/feed'
+          t 'RGTI' 'https://investors.rigetti.com/rss/news-releases.xml'
+          t 'RGTI' 'https://investors.rigetti.com/rss/pressrelease.aspx'
+          t 'IBM' 'https://newsroom.ibm.com/press-releases-artificial-intelligence?pagetemplate=rss'
+          t 'IBM' 'https://newsroom.ibm.com/announcements?pagetemplate=rss'
+          t 'IBM' 'https://newsroom.ibm.com/index.php?s=34&pagetemplate=rss'
+          t 'AAPL' 'https://www.apple.com/newsroom/rss-feed.rss'
+          t 'MSFT' 'https://news.microsoft.com/feed/'
+          t 'MSFT' 'https://news.microsoft.com/source/feed/'
+          t 'NVDA' 'https://nvidianews.nvidia.com/releases.xml'
+          t 'NVDA' 'https://investor.nvidia.com/rss/pressrelease.aspx'
+          t 'GOOGL' 'https://blog.google/rss/'
+          t 'AMZN' 'https://press.aboutamazon.com/rss/news-releases.xml'
+          t 'AMZN' 'https://ir.aboutamazon.com/rss/news-releases.xml'
+          t 'META' 'https://about.fb.com/news/feed/'
+          t 'META' 'https://investor.atmeta.com/rss/pressrelease.aspx'
+          t 'TSM' 'https://pr.tsmc.com/english/rss'
+          t 'TSM' 'https://pr.tsmc.com/rss/english/news.xml'
+          t 'ASML' 'https://www.asml.com/en/news/press-releases/rss'
+          t 'ASML' 'https://www.asml.com/rss/press-releases'
+          t 'JNJ' 'https://www.investor.jnj.com/rss/news-releases.xml'
+          t 'JNJ' 'https://www.investor.jnj.com/rss/pressrelease.aspx'
+          t 'JNJ' 'https://www.jnj.com/media-center/press-releases.rss'
+          t 'PFE' 'https://www.pfizer.com/rss/press-releases'
+          t 'PFE' 'https://investors.pfizer.com/rss/pressrelease.aspx'
+          t 'PFE' 'https://insights.pfizer.com/rss'
+          t 'MRK' 'https://www.merck.com/feed/'
+          t 'MRK' 'https://www.merck.com/news/feed/'
+          t 'MRK' 'https://www.merck.com/media/news/feed/'
+          t 'NVO' 'https://www.novonordisk.com/news-and-media/news-and-ir-materials.rss'
+          t 'LLY' 'https://investor.lilly.com/rss/news-releases.xml'
+          t 'LLY' 'https://investor.lilly.com/rss/news-releases.xml?items=15'
+          t 'LMT' 'https://news.lockheedmartin.com/news-releases?pagetemplate=rss'
+          t 'LMT' 'https://news.lockheedmartin.com/index.php?s=43&pagetemplate=rss'
+          t 'RTX' 'https://www.rtx.com/rss-feeds/news'
+          t 'RTX' 'https://investors.rtx.com/rss/news-releases.xml'
+          t 'JPM' 'https://www.jpmorganchase.com/ir/news/rss'
+          t 'V' 'https://investor.visa.com/rss/pressrelease.aspx'
+          t 'V' 'https://usa.visa.com/about-visa/newsroom/press-releases.rss'
+          t 'KO' 'https://investors.coca-colacompany.com/rss/news-releases.xml'
+          t 'KO' 'https://investors.coca-colacompany.com/news-events/press-releases/rss'
+          t 'PG' 'https://news.pg.com/rss/news-releases.xml'
+          t 'PG' 'https://www.pginvestor.com/rss/news-releases.xml'
+          t 'XOM' 'https://investor.exxonmobil.com/rss/news-releases.xml'
+          t 'XOM' 'https://corporate.exxonmobil.com/rss'
+          t 'E' 'https://www.eni.com/en-IT/media/press-release.rss.xml'
+          t 'E' 'https://www.eni.com/en-IT/rss/press-release.xml'
+          t 'RACE' 'https://www.ferrari.com/en-EN/corporate/rss'
+          t 'RACE' 'https://corporate.ferrari.com/en/rss.xml'
+          t 'STLA' 'https://www.media.stellantis.com/em-en/rss'
+          t 'STLA' 'https://www.stellantis.com/en/news/press-releases.rss'
+          t 'PRN' 'https://www.prnewswire.com/rss/'
+          t 'PRN' 'https://www.prnewswire.com/rss/health-latest-news/health-latest-news-list.rss'
+          t 'PRN' 'https://www.prnewswire.com/rss/all-news-releases-list.rss'
+          t 'PRN' 'https://www.prnewswire.com/rss/business-technology-latest-news/business-technology-latest-news-list.rss'
+          curl -sL -m 15 https://www.prnewswire.com/rss/ | grep -oE 'href="[^"]*\.rss"' | sort -u | sed 's/^/ELENCO /'
