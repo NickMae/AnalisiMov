@@ -5,10 +5,30 @@ permissions: {}
 jobs:
   prova:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - run: |
-          t(){ printf '%s: ' "$1"; curl -s -m 20 -A "AnalisiMov https://github.com/NickMae/AnalisiMov" -o /tmp/o -w '%{http_code} %{size_download} byte\n' "$2" || echo errore; }
-          t "SEC documenti recenti" "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=10&output=atom"
-          t "Comunicati stampa GlobeNewswire" "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire%20-%20News%20about%20Public%20Companies"
-          t "Cambi BCE" "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+          t(){ printf '%s | ' "$1"; curl -sL -m 20 -A "AnalisiMov/1.0 (NickMae@users.noreply.github.com)" -H 'Accept: application/rss+xml,application/xml,application/json,*/*' -D /tmp/h -o /tmp/o -w '%{http_code} %{size_download} byte' "$2" || printf errore; printf ' | cors: %s | voci: %s | %s\n' "$(grep -i '^access-control-allow-origin' /tmp/h | tail -1 | cut -d: -f2- | tr -d '\r\n')" "$(grep -oiE '<(item|entry)[ >]' /tmp/o | wc -l)" "$(head -c 60 /tmp/o | tr '\n\r' '  ')"; }
+          t "SEC 8-K" "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom"
+          t "SEC comunicati" "https://www.sec.gov/news/pressreleases.rss"
+          t "SEC indice giornaliero" "https://www.sec.gov/Archives/edgar/daily-index/"
+          t "SEC dati" "https://data.sec.gov/submissions/CIK0000320193.json"
+          t "PR Newswire" "https://www.prnewswire.com/rss/news-releases-list.rss"
+          t "PR Newswire finanza" "https://www.prnewswire.com/rss/financial-services-latest-news/financial-services-latest-news-list.rss"
+          t "GlobeNewswire" "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire"
+          t "GlobeNewswire Europa" "https://www.globenewswire.com/RssFeed/region/Europe"
+          t "EQS" "https://www.eqs-news.com/feed/"
+          t "Euronext" "https://live.euronext.com/en/rss/company-news"
+          t "BCE comunicati" "https://www.ecb.europa.eu/rss/press.html"
+          t "BCE cambi" "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
+          t "BCE dati" "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=5&format=jsondata"
+          t "Consob" "https://www.consob.it/web/consob/rss"
+          t "ESMA" "https://www.esma.europa.eu/rss.xml"
+          t "FDA" "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml"
+          t "EMA" "https://www.ema.europa.eu/en/news.xml"
+          t "Commissione UE" "https://ec.europa.eu/commission/presscorner/api/rss?language=en"
+          t "Difesa USA contratti" "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10"
+          t "Investegate" "https://www.investegate.co.uk/Rss.aspx"
+          t "BusinessWire" "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeEFpRWg=="
+          t "Google News" "https://news.google.com/rss/search?q=earnings&hl=en-US&gl=US&ceid=US:en"
+          t "Nasdaq Nordic" "https://api.news.eu.nasdaq.com/news/query.action?type=json&showAttachments=true&showCnsSpecific=true&showCompany=true&limit=5"
