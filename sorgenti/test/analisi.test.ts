@@ -15,6 +15,7 @@ import { backcast, bonuses, dates, forecastCash, remember, season, spendable, tr
 import { apply, DROPS, loss, picture, scen } from '../src/core/whatif';
 import { fxOf, hits, mentions, parseFeed, solicitation, topic } from '../src/core/feed';
 import { factsFor } from '../src/core/catalog';
+import { day as day2, PAGES } from '../scripts/pagine';
 import { gap } from '../src/core/propose';
 import { reserve } from '../src/core/advice';
 import { coupons, expected, freedom, market, review, waiting } from '../src/core/review';
@@ -432,4 +433,13 @@ describe('mese in breve, rimborsi, dividendi, indipendenza', () => {
   it('dividendi netti e attesi solo per i titoli posseduti', () => { const m = (date: string, kind: 'dividendo' | 'ritenuta', cents: number, name: string) => ({ key: date + kind + name, account: 'c', date, value: date, cents, title: '', full: '', booked: true, kind, name, qty: 1 }); const c = coupons([m('2026-03-01', 'dividendo', 1000, 'A'), m('2026-03-01', 'ritenuta', -260, 'A'), m('2026-05-01', 'dividendo', 500, 'B')]); expect(c.map((x) => x.net)).toEqual([500, 740]); expect(expected(c, (n) => n === 'A', '2026-12-27')).toEqual([{ name: 'A', date: '2027-03-01', net: 740 }]); });
   it('capitale necessario e anni, casi noti', () => { expect(freedom(100000, 0, 100000, 4, 0)).toEqual({ target: 30000000, pct: 0, years: 25 }); expect(freedom(100000, 30000000, 0, 4, 0).years).toBe(0); expect(freedom(100000, 0, 0, 4, 5).years).toBeNull(); });
   it('confronto con il mercato in euro, o niente', () => { const s = { d: ['2026-01-02', '2026-06-26'], c: [100, 121], cur: 'USD' as const }; const fx = (d: string) => (d < '2026-02' ? 1 : 1.1); expect(market(s, '2026-01-05', '2026-06-30', fx)).toBeCloseTo(0.1); expect(market(s, '2026-01-05', '2026-09-30', fx)).toBeNull(); expect(market(s, '2026-01-05', '2026-06-30', () => null)).toBeNull(); expect(market(undefined, '2026-01-05', '2026-06-30', fx)).toBeNull(); });
+});
+
+describe('lettura delle pagine ufficiali', () => {
+  it('titolo, data e collegamento restano insieme', () => {
+    const card = (u: string, t: string, d: string) => `<li><a href="${u}"><img/><h3 class="x">${t}</h3><p><span>${d}</span></p></a></li>`; const dw = PAGES.dwave(`<a href="/news">Tutte</a>${card('/news/uno-due', 'Uno &amp; Due', 'December 8, 2026')}${card('/news/senza-data', 'Senza data', '')}${card('/news/tre', 'Tre annunci', 'November 30, 2026')}`); expect(dw).toEqual([{ t: 'Uno & Due', u: 'https://www.dwavequantum.com/news/uno-due', d: '2026-12-08', body: '' }, { t: 'Tre annunci', u: 'https://www.dwavequantum.com/news/tre', d: '2026-11-30', body: '' }]);
+    expect(PAGES.sanofi('<a title="Press Release: Prova inventata" class="a" href="/en/media-room/press-releases/2026/2026-12-18-06-00-00-1" id="z">')).toEqual([{ t: 'Prova inventata', u: 'https://www.sanofi.com/en/media-room/press-releases/2026/2026-12-18-06-00-00-1', d: '2026-12-18', body: '' }]);
+    expect(PAGES.prn('<a class="k" href="/news-releases/abc-123456789.html"><div></div><h3><small>Dec 11, 2026, 08:00 ET</small> Company raises dividend </h3>')).toEqual([{ t: 'Company raises dividend', u: 'https://www.prnewswire.com/news-releases/abc-123456789.html', d: '2026-12-11', body: '' }]);
+  });
+  it('una pagina cambiata da un elenco vuoto', () => { for (const f of Object.values(PAGES)) { expect(f('')).toEqual([]); expect(f('<html><a href="/altro">x</a></html>')).toEqual([]); } expect(day2('32 boh')).toBeNull(); });
 });

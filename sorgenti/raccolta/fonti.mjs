@@ -1,4 +1,62 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// scripts/pagine.ts
+const plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ").replace(/&lt;[^&]*&gt;/g, " ").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const M$1 = [
+	"jan",
+	"feb",
+	"mar",
+	"apr",
+	"may",
+	"jun",
+	"jul",
+	"aug",
+	"sep",
+	"oct",
+	"nov",
+	"dec"
+];
+/** "December 8, 2026" o "Dec 11, 2026, 08:00 ET" senza dipendere dal fuso del computer. */
+function day(s) {
+	const m = /([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})/.exec(s);
+	const k = m ? M$1.indexOf(m[1].toLowerCase()) : -1;
+	return m && k >= 0 ? `${m[3]}-${String(k + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}` : null;
+}
+/** Divide la pagina a ogni collegamento cercato: ogni pezzo arriva fino al successivo, cosi' titolo e data non si mescolano. */
+const parts = (h, link) => {
+	const at = [...h.matchAll(link)];
+	return at.map((m, i) => ({
+		u: m[1],
+		x: h.slice(m.index, Math.min(at[i + 1]?.index ?? h.length, m.index + 6e3))
+	}));
+};
+const once = (l) => [...new Map(l.map((v) => [v.u, v])).values()];
+const PAGES = {
+	dwave: (h) => once(parts(h, /href="(?:https:\/\/www\.dwavequantum\.com)?(\/news\/[a-z0-9-]+)"/g).flatMap(({ u, x }) => {
+		const t = plain(/<h[2-4][^>]*>([\s\S]*?)<\/h[2-4]>/.exec(x)?.[1] ?? ""), d = day(x);
+		return t && d ? [{
+			t,
+			u: "https://www.dwavequantum.com" + u,
+			d,
+			body: ""
+		}] : [];
+	})),
+	sanofi: (h) => once([...h.matchAll(/title="([^"]+)"[^>]*?href="(\/en\/media-room\/press-releases\/\d{4}\/(\d{4}-\d{2}-\d{2})[^"]*)"/g)].map((m) => ({
+		t: plain(m[1]).replace(/^Press Release:\s*/i, ""),
+		u: "https://www.sanofi.com" + m[2],
+		d: m[3],
+		body: ""
+	}))),
+	prn: (h) => once(parts(h, /href="(\/news-releases\/[a-z0-9-]+-\d{9}\.html)"/g).flatMap(({ u, x }) => {
+		const m = /<small[^>]*>([^<]*\d{4}[^<]*)<\/small>\s*([^<]{8,})</.exec(x);
+		const d = m && day(m[1]);
+		return m && d ? [{
+			t: plain(m[2]),
+			u: "https://www.prnewswire.com" + u,
+			d,
+			body: ""
+		}] : [];
+	}))
+};
 // src/core/catalog.ts
 const eu = (s) => ({
 	s,
@@ -146,6 +204,24 @@ const pr = ["news-releases-list.rss", ...[
 	"telecommunications"
 ].map((k) => `${k}-latest-news/${k}-latest-news-list.rss`)];
 const LIST = [
+	{
+		...co("ABT", "Abbott", "https://www.prnewswire.com/news/abbott/"),
+		name: "Abbott, comunicati ufficiali su PR Newswire",
+		page: "prn"
+	},
+	{
+		...co("SNY", "Sanofi", "https://www.sanofi.com/en/media-room/press-releases"),
+		page: "sanofi"
+	},
+	{
+		...co("QBTS", "D-Wave", "https://www.dwavequantum.com/company/newsroom/"),
+		page: "dwave"
+	},
+	{
+		...co("LLY", "Eli Lilly", "https://www.prnewswire.com/news/eli-lilly-and-company/"),
+		name: "Eli Lilly, comunicati ufficiali su PR Newswire",
+		page: "prn"
+	},
 	co("IONQ", "IonQ", "https://investors.ionq.com/rss/pressrelease.aspx"),
 	co("IBM", "IBM", "https://newsroom.ibm.com/announcements?pagetemplate=rss"),
 	co("AAPL", "Apple", "https://www.apple.com/newsroom/rss-feed.rss"),
@@ -178,23 +254,8 @@ const DENIED = [
 		"comunicati"
 	],
 	[
-		"no-abt",
-		"Abbott, sito per gli investitori",
-		"azienda"
-	],
-	[
-		"no-qbts",
-		"D-Wave, sito per gli investitori",
-		"azienda"
-	],
-	[
 		"no-rgti",
 		"Rigetti, sito per gli investitori",
-		"azienda"
-	],
-	[
-		"no-lly",
-		"Eli Lilly, sito per gli investitori",
 		"azienda"
 	]
 ].map(([id, name, kind]) => ({
@@ -205,7 +266,6 @@ const DENIED = [
 	code: 403,
 	n: 0
 }));
-const plain = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ").replace(/&lt;[^&]*&gt;/g, " ").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const tag = (x, n) => {
 	const m = new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)</${n}>`, "i").exec(x);
 	return m ? plain(m[1]) : "";
@@ -254,7 +314,7 @@ async function main() {
 	const sources = [];
 	for (const s of LIST) {
 		const r = await get(s.url);
-		const l = read(r.text).slice(0, MAX);
+		const l = (s.page ? PAGES[s.page](r.text) : read(r.text)).slice(0, MAX);
 		for (const x of l) items.push({
 			t: x.t.slice(0, 240),
 			u: x.u,
