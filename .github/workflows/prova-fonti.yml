@@ -1,0 +1,14 @@
+# Controlla solo se alcune fonti pubbliche sono leggibili. Nessun dato personale, nessun titolo, nessuna scrittura.
+name: Prova fonti pubbliche
+on: { push: { branches: [prova-radar] } }
+permissions: {}
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          t(){ printf '%s: ' "$1"; curl -s -m 20 -A "AnalisiMov https://github.com/NickMae/AnalisiMov" -o /tmp/o -w '%{http_code} %{size_download} byte\n' "$2" || echo errore; }
+          t "SEC documenti recenti" "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=10&output=atom"
+          t "Comunicati stampa GlobeNewswire" "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire%20-%20News%20about%20Public%20Companies"
+          t "Cambi BCE" "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
