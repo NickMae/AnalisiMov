@@ -1,4 +1,4 @@
-# Prova della raccolta. Nessun dato personale, nessuna scrittura.
+# Controlla solo se alcune fonti pubbliche sono leggibili. Nessun dato personale, nessuna scrittura.
 name: Prova fonti pubbliche
 on: { push: { branches: [prova-radar] } }
 permissions: {}
@@ -7,5 +7,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - run: node fonti.mjs radar.json && ls -la radar.json && echo "=====" && base64 -w 0 radar.json | fold -w 3000 | sed 's/^/B64 /'
+      - run: |
+          t(){ C=$(curl -sL -m 20 -A 'AnalisiMov/1.0 (+https://github.com/NickMae/AnalisiMov)' -o /tmp/o -w '%{http_code}' "$2" || true); echo "ESITO $1 | $C | $(wc -c </tmp/o) | $2"; if [ "$1" = robots ]; then grep -A40 -i 'user-agent: \*' /tmp/o | head -25 | sed 's/^/ROB /'; else grep -oiE 'href="[^"]*(news-release|press-release|/20[0-9]{2}-)[^"]*"[^<]{0,200}' /tmp/o | awk '!s[$0]++' | head -6 | sed 's/^/LINK /'; fi; }
+          t 'ABT' 'https://www.prnewswire.com/news/abbott/'
+          t 'ABT' 'https://abbott.mediaroom.com/press-releases'
+          t 'ABT' 'https://abbott.mediaroom.com/'
+          t 'ABT' 'https://www.abbott.com/corpnewsroom.html'
+          t 'SNY' 'https://www.sanofi.com/en/media-room/press-releases'
+          t 'SNY' 'https://www.sanofi.com/en/media-room'
+          t 'SNY' 'https://www.news.sanofi.us/press-releases'
+          t 'SNY' 'https://www.news.sanofi.us/press-releases?pagetemplate=rss'
+          t 'SNY' 'https://www.prnewswire.com/news/sanofi/'
+          t 'QBTS' 'https://www.dwavequantum.com/company/newsroom/press-releases/'
+          t 'QBTS' 'https://www.dwavequantum.com/company/newsroom/'
+          t 'QBTS' 'https://www.prnewswire.com/news/d--wave-quantum-inc./'
+          t 'QBTS' 'https://www.dwavequantum.com/sitemap.xml'
+          t 'RGTI' 'https://www.rigetti.com/newsroom'
+          t 'LLY' 'https://www.prnewswire.com/news/eli-lilly-and-company/'
+          t 'robots' 'https://www.prnewswire.com/robots.txt'
+          t 'robots' 'https://www.sanofi.com/robots.txt'
+          t 'robots' 'https://www.dwavequantum.com/robots.txt'
+          t 'robots' 'https://abbott.mediaroom.com/robots.txt'
+          t 'robots' 'https://www.news.sanofi.us/robots.txt'
