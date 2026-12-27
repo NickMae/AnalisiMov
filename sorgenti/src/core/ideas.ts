@@ -28,13 +28,27 @@ const FIT: Record<Span, Record<string, number>> = {
   lungo: { 'Liquidità': 10, Obbligazioni: 50, 'Materie prime': 50, 'Azioni globali': 100, 'Azioni di area o settore': 80, 'Mercati emergenti': 80 } };
 
 const scale = (v: number, good: number, bad: number) => Math.round(Math.max(0, Math.min(1, (v - bad) / (good - bad))) * 100);
-/** `open`: non misurato, quindi vale 50 invece di sparire e gonfiare il voto. */
-export interface Part { name: string; weight: number; score: number | null; why: string; open?: boolean }
+/** `score` null: non misurabile. Non viene mai sostituito con un valore di comodo. */
+export interface Part { name: string; weight: number; score: number | null; why: string }
 /** Peso oltre il quale un tipo di strumento non manca piu': alto per la base, basso per cio' che di solito fa da contorno. */
 const FULL: Record<string, number> = { 'Azioni globali': 0.6, 'Azioni di area o settore': 0.2, 'Mercati emergenti': 0.1, Obbligazioni: 0.3, 'Materie prime': 0.1, 'Liquidità': 0.3 };
-const total = (p: Part[]) => { const k = p.filter((x) => x.score !== null || x.open); const w = sum(k.map((x) => x.weight)); return w ? Math.round(sum(k.map((x) => x.weight * (x.score ?? 50))) / w) : 0; };
-/** In cima un solo fondo per tipo: tre fondi obbligazionari quasi uguali non sono tre idee. */
-export function spread(l: Idea[], n = 3): { top: Idea[]; rest: Idea[] } { const seen = new Set<string>(); const top = l.filter((i) => i.score >= PASS && !seen.has(i.cls) && !!seen.add(i.cls)).slice(0, n); return { top, rest: l.filter((i) => !top.includes(i)) }; }
+/** Sotto questa copertura un voto sarebbe retto piu' da cio' che manca che da cio' che si sa. */
+export const COVER = 60;
+/** Voto sulle sole parti misurate, con gli estremi che avrebbe se le parti mancanti valessero 0 o 100. */
+export function mark(p: Part[], bend: (i: number) => number = () => 1): { score: number | null; cover: number; low: number; high: number } {
+  const w = p.map((x, i) => x.weight * bend(i)); const all = sum(w); const known = sum(p.map((x, i) => (x.score === null ? 0 : w[i]))); const got = sum(p.map((x, i) => (x.score === null ? 0 : w[i] * x.score))); const cover = all ? Math.round((known / all) * 100) : 0;
+  return { score: known && cover >= COVER ? got / known : null, cover, low: all ? Math.round(got / all) : 0, high: all ? Math.round((got + (all - known) * 100) / all) : 0 };
+}
+const by = (a: { score: number | null; name: string }, b: { score: number | null; name: string }) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name);
+export interface Board { top: Idea[]; rest: Idea[]; peers: Map<string, string[]>; ranked: boolean }
+/** Migliori per tipo. `ranked` e' vero solo se l'ordine resta lo stesso aumentando o riducendo di un quarto ogni peso: altrimenti non e' una classifica. */
+export function board(l: Idea[], perClass = true, n = 3): Board {
+  const pick = (bend?: (i: number) => number) => { const seen = new Set<string>(); return l.map((i) => ({ i, name: i.name, score: bend ? mark(i.parts, bend).score : mark(i.parts).score })).filter((x) => x.score !== null && x.score >= PASS).sort(by).filter((x) => !perClass || (!seen.has(x.i.cls) && !!seen.add(x.i.cls))).slice(0, n); };
+  const now = pick(); const top = now.map((x) => x.i); const code = (x: ReturnType<typeof pick>) => x.map((k) => (perClass ? k.i.cls : k.i.id)).join('|'); const parts = Math.max(0, ...l.map((i) => i.parts.length)); let ranked = now.every((x, k) => !k || now[k - 1].score! - x.score! >= 1);
+  for (let k = 0; k < parts && ranked; k++) for (const f of [0.75, 1.25]) if (code(pick((i) => (i === k ? f : 1))) !== code(now)) ranked = false;
+  const peers = new Map(top.map((t) => [t.id, perClass ? l.filter((x) => x !== t && x.cls === t.cls && x.score !== null && Math.abs(x.score - t.score!) <= 2).map((x) => x.name) : []])); if (!ranked) top.sort((a, b) => a.name.localeCompare(b.name));
+  return { top, rest: l.filter((i) => !top.includes(i)), peers, ranked };
+}
 export interface Effect { corr: number; before: number; after: number; weeks: number }
 const SHARE = 0.1, WEEKS = 156;
 /** Misura sulle settimane passate cosa sarebbe cambiato con un 10% nel nuovo titolo. Null se i prezzi coprono meno di meta' del portafoglio. */
@@ -45,8 +59,10 @@ export function effect(mine: Card[], whole: number, cand: { d: string[]; c: numb
   const mean = (l: number[]) => sum(l) / l.length; const sd = (l: number[]) => { const m = mean(l); return Math.sqrt(sum(l.map((v) => (v - m) ** 2)) / (l.length - 1)); }; const sp = sd(p), sx = sd(x); if (!sp || !sx) return null; const mp = mean(p), mx = mean(x);
   return { corr: sum(p.map((v, i) => (v - mp) * (x[i] - mx))) / (p.length - 1) / (sp * sx), before: sp * Math.sqrt(52), after: sd(mix) * Math.sqrt(52), weeks: steps.length };
 }
-export interface Idea { id: string; name: string; cls: string; score: number; parts: Part[]; why: string[]; con: string; pick?: Pick; card?: Card; facts?: Facts; effect: Effect | null }
+/** `score` null: troppo poco misurato per dare un voto. `cover`: percentuale del voto retta da dati. */
+export interface Idea { id: string; name: string; cls: string; score: number | null; cover: number; low: number; high: number; parts: Part[]; why: string[]; con: string; pick?: Pick; card?: Card; facts?: Facts; effect: Effect | null }
 export interface Out { name: string; why: string }
+const round = <T extends { score: number | null }>(m: T): T => ({ ...m, score: m.score === null ? null : Math.round(m.score) });
 const pc = (n: number, d = 0) => (n * 100).toFixed(d).replace('.', ',') + '%';
 const moves = (e: Effect) => { const d = e.after / e.before - 1; const k = Math.abs(d) < 0.005 ? 'Non cambierebbe quanto oscilla il tuo portafoglio' : d < 0 ? `Con un 10% qui il tuo portafoglio avrebbe oscillato il ${pc(-d)} in meno` : `Con un 10% qui il tuo portafoglio avrebbe oscillato il ${pc(d)} in più`; return `${k}, negli ultimi ${Math.max(1, Math.round(e.weeks / 52))} anni.`.replace('ultimi 1 anni', 'ultimo anno').replace('negli ultimo', 'nell’ultimo'); };
 export interface World { rows: Row[]; total: number; cash: number; mine: Card[]; free: Card[]; facts: Facts[]; span: Span }
@@ -59,11 +75,11 @@ export function funds(w: World): { list: Idea[]; out: Out[] } {
     const money = p.cls === 'Liquidità'; const base = w.total + (money ? w.cash : 0); const have = base ? ((money ? w.cash : 0) + sum(w.rows.filter((r) => r.cls === p.cls).map((r) => r.value ?? 0))) / base : 0; const inside = world && ['emergenti', 'europa'].includes(p.id);
     const card = S.get(p.id); const e = effect(w.mine, w.total, card?.s); const full = FULL[p.cls]; const early = !base1 && ['emergenti', 'europa', 'piccole-mondo'].includes(p.id); const gap = Math.round(scale(have, 0, full) * (inside || early ? 0.5 : 1));
     const g = money ? `La liquidità è già il ${pc(have)} di quello che hai.` : have < 0.005 ? `Non hai nulla in ${p.cls.toLowerCase()}.` : `Hai già il ${pc(have)} in ${p.cls.toLowerCase()}.`;
-    const parts: Part[] = [{ name: 'Cosa ti manca', weight: 35, score: gap, why: `${g}${inside ? ' In parte è già nel tuo fondo mondiale: voto dimezzato.' : early ? ' Prima serve un fondo mondiale: voto dimezzato.' : ''} 100 se manca, 0 dal ${pc(full)}.` }, { name: 'Effetto sulle oscillazioni', weight: 25, score: e ? scale(e.after / e.before - 1, -0.08, 0.02) : null, open: !e, why: e ? moves(e) + ' 100 se le riduce dell’8%, 0 se le aumenta del 2%.' : 'Non ancora misurato, mancano i prezzi: nel voto conta 50.' },
+    const parts: Part[] = [{ name: 'Cosa ti manca', weight: 35, score: gap, why: `${g}${inside ? ' In parte è già nel tuo fondo mondiale: voto dimezzato.' : early ? ' Prima serve un fondo mondiale: voto dimezzato.' : ''} 100 se manca, 0 dal ${pc(full)}.` }, { name: 'Effetto sulle oscillazioni', weight: 25, score: e ? scale(e.after / e.before - 1, -0.08, 0.02) : null, why: e ? moves(e) + ' 100 se le riduce dell’8%, 0 se le aumenta del 2%.' : 'Non misurabile: mancano i prezzi.' },
       { name: 'Adatto alla durata', weight: 20, score: fit, why: `Per ${SPANS[w.span].toLowerCase()}.` }, { name: 'Costo', weight: 10, score: scale(p.ter, 0.1, 0.6), why: `Costa ${p.ter.toFixed(2).replace('.', ',')}% all'anno. 100 fino a 0,10%, 0 da 0,60%.` }, { name: 'Solidità', weight: 10, score: Math.round((scale(p.size, 1000, 100) + scale(2026 - p.since, 5, 1)) / 2), why: `${(p.size / 1000).toFixed(1).replace('.', ',')} miliardi, dal ${p.since}. 100 con almeno 1 miliardo e 5 anni.` }];
-    list.push({ id: p.id, name: p.name, cls: p.cls, score: total(parts), parts, why: [p.what, g + (inside ? ' Una parte è già nel tuo fondo mondiale.' : ''), ...(e ? [moves(e)] : [])], con: p.con, pick: p, card, effect: e });
+    list.push({ id: p.id, name: p.name, cls: p.cls, ...round(mark(parts)), parts, why: [p.what, g + (inside ? ' Una parte è già nel tuo fondo mondiale.' : ''), ...(e ? [moves(e)] : [])], con: p.con, pick: p, card, effect: e });
   }
-  return { list: list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)), out };
+  return { list: list.sort(by), out };
 }
 export const PASS = 60;
 /** Singole aziende: servono bilancio, prezzo pagato e andamento insieme. Chi non guadagna, scende o ha cause recenti resta fuori. */
@@ -74,9 +90,9 @@ export function stocks(w: World): { list: Idea[]; out: Out[]; ready: number; all
     const pe = f.fpe && f.fpe > 0 ? f.fpe : f.pe; if (f.margin === null || f.roe === null) { no('bilancio incompleto nella fonte'); continue; } if (f.margin <= 0 || !pe || pe <= 0) { no('non guadagna, o non abbastanza da misurare il prezzo'); continue; } if (c.call === 'vendi') { no('il prezzo scende da mesi'); continue; } if (c.news.some((n) => n.tag === 'causa legale')) { no('una notizia recente parla di cause legali'); continue; }
     const n1 = (x: number) => x.toFixed(0); const q = Math.round((scale(f.roe, 0.25, 0.05) + scale(f.margin, 0.2, 0)) / 2);
     const parts: Part[] = [{ name: 'Qualità del bilancio', weight: 30, score: q, why: `Su 100 € di vendite ne restano ${n1(f.margin * 100)}, rendimento del capitale ${pc(f.roe)}. 100 dal 20% e dal 25%.` }, { name: 'Prezzo pagato', weight: 25, score: scale(pe, 15, 40), why: `Costa ${n1(pe)} volte gli utili${f.fpe ? ' previsti' : ''}. 100 fino a 15 volte, 0 da 40.` },
-      { name: 'Crescita', weight: 20, score: f.growth === null ? null : scale(f.growth, 0.15, 0), open: f.growth === null, why: f.growth === null ? 'Dato assente nella fonte: nel voto conta 50.' : `Vendite ${f.growth >= 0 ? '+' : ''}${pc(f.growth)} in un anno. 100 da +15%.` }, { name: 'Andamento del prezzo', weight: 15, score: c.sig.hot ? 25 : c.call === 'compra' ? 100 : 50, why: c.sig.hot ? 'Già salito molto: voto basso.' : c.call === 'compra' ? 'Sale da mesi.' : 'Senza una direzione chiara.' }, { name: 'Oscillazioni', weight: 10, score: scale(c.sig.vol, 0.2, 0.6), why: `Oscilla del ${pc(c.sig.vol)} all'anno. 100 fino al 20%, 0 dal 60%.` }];
-    const s = total(parts); if (s < PASS) { no(`voto ${s}, sotto ${PASS}`); continue; } const best = [...parts].filter((x) => x.score !== null).sort((a, b) => b.score! * b.weight - a.score! * a.weight), worst = [...parts].filter((x) => x.score !== null).sort((a, b) => a.score! - b.score!)[0]; const clean = (t: string) => t.replace(/ 100 (fino|dal|da|con|se).*$/, '');
-    list.push({ id: c.asset.id, name: c.asset.name, cls: c.asset.cls, score: s, parts, why: best.slice(0, 2).map((x) => clean(x.why)), con: `${worst.score! < 60 ? clean(worst.why) + ' ' : ''}È una sola azienda: può perdere molto anche se il mercato sale.`, card: c, facts: f, effect: effect(w.mine, w.total, c.s) });
+      { name: 'Crescita', weight: 20, score: f.growth === null ? null : scale(f.growth, 0.15, 0), why: f.growth === null ? 'Non misurabile: manca nella fonte.' : `Vendite ${f.growth >= 0 ? '+' : ''}${pc(f.growth)} in un anno. 100 da +15%.` }, { name: 'Andamento del prezzo', weight: 15, score: c.sig.hot ? 25 : c.call === 'compra' ? 100 : 50, why: c.sig.hot ? 'Già salito molto: voto basso.' : c.call === 'compra' ? 'Sale da mesi.' : 'Senza una direzione chiara.' }, { name: 'Oscillazioni', weight: 10, score: scale(c.sig.vol, 0.2, 0.6), why: `Oscilla del ${pc(c.sig.vol)} all'anno. 100 fino al 20%, 0 dal 60%.` }];
+    const s = round(mark(parts)); if (s.score === null) { no(`dati per il ${s.cover}% del voto: troppo pochi`); continue; } if (s.score < PASS) { no(`voto ${s.score}, sotto ${PASS}`); continue; } const best = [...parts].filter((x) => x.score !== null).sort((a, b) => b.score! * b.weight - a.score! * a.weight), worst = [...parts].filter((x) => x.score !== null).sort((a, b) => a.score! - b.score!)[0]; const clean = (t: string) => t.replace(/ 100 (fino|dal|da|con|se).*$/, '');
+    list.push({ id: c.asset.id, name: c.asset.name, cls: c.asset.cls, ...s, parts, why: best.slice(0, 2).map((x) => clean(x.why)), con: `${worst.score! < 60 ? clean(worst.why) + ' ' : ''}È una sola azienda: può perdere molto anche se il mercato sale.`, card: c, facts: f, effect: effect(w.mine, w.total, c.s) });
   }
-  return { list: list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)), out, ready, all: cand.length };
+  return { list: list.sort(by), out, ready, all: cand.length };
 }
