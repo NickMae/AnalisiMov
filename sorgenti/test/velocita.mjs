@@ -1,0 +1,17 @@
+// Tempi con uno storico grande e inventato (5.199 movimenti), processore rallentato 4 volte. Non e' una misura su iPhone.
+import { chromium } from 'playwright'; import { createServer } from 'node:http'; import { existsSync, readFileSync, statSync } from 'node:fs'; import { extname, join, resolve } from 'node:path';
+const root = process.env.A, BASE = '/AnalisiMov/', F = process.env.F ?? 'test/tmp/enorme.xlsx', N = process.env.N ?? '5199'; const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const FEED = JSON.stringify({ v: 1, at: new Date().toISOString(), sources: [], items: [], usd: [] });
+const srv = createServer((q, s) => { const p = new URL(q.url, 'http://x').pathname; if (p.endsWith('radar.json')) return s.writeHead(200, { 'content-type': 'application/json' }).end(FEED); const f = join(root, p === BASE ? 'index.html' : p.slice(BASE.length)); if (!existsSync(f) || !statSync(f).isFile()) return s.writeHead(404).end(); s.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream' }).end(readFileSync(f)); }); await new Promise((r) => srv.listen(5333, r));
+const ctx = await chromium.launchPersistentContext(resolve('test/tmp/vel-' + Date.now()), { executablePath: process.env.CHROMIUM, viewport: { width: 390, height: 844 } }); await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true })); const page = ctx.pages()[0], errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept()); page.setDefaultTimeout(120000);
+await page.goto(`http://localhost:5333${BASE}`); await page.waitForSelector('nav'); await page.evaluate(() => navigator.serviceWorker.ready); await page.waitForTimeout(1000);
+const cdp = await ctx.newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }); const out = [];
+const time = async (name, act, wait) => { const t = Date.now(); await act(); if (wait) await page.waitForSelector(wait); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r)))); out.push([name, Date.now() - t, await page.evaluate(() => document.querySelectorAll('*').length)]); };
+const menu = async (t) => { await page.click('nav button:has-text("Altro")'); await time(t, () => page.click(`.menu button:has-text("${t}")`), 'main h1'); };
+await menu('Importa'); await time('leggi Excel', () => page.setInputFiles('#intesa', F), `button:has-text("Importa ${N} movimenti")`); await time('salva Excel', () => page.click(`button:has-text("Importa ${N} movimenti")`), `text=${N} movimenti importati.`);
+for (const t of ['Home', 'Consigli', 'Spese', 'Titoli']) await time(t, () => page.click(`nav button:has-text("${t}")`), 'main h1, .hero');
+await page.click('nav button:has-text("Spese")'); for (const s of await page.locator('.seg').first().locator('button').allTextContents()) await time('Spese/' + s, () => page.click(`.seg button:text-is("${s}")`));
+for (const t of ['Simula il futuro', 'Analisi', 'Conti e saldi', 'Regole', 'Categorie']) await menu(t);
+await time('riapertura', () => page.reload(), '.hero .big');
+await menu('Backup'); await page.fill('#pw', 'password lunga 1'); await page.fill('#pw2', 'password lunga 1'); await time('crea backup', () => page.click('text=Crea backup cifrato'), 'text=/Backup creato e verificato/');
+for (const [n, ms, d] of out) console.log(String(ms).padStart(6), 'ms', String(d).padStart(6), 'elementi ', n); console.log('errori', JSON.stringify(errs)); await ctx.close(); srv.close();

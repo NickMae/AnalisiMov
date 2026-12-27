@@ -16,7 +16,7 @@ export function BackupView({ db, rows, hasData, refresh }: { db: ProvaDB; rows: 
     if (pw !== pw2) { setMsg({ bad: true, text: 'Le due password non coincidono.' }); return; }
     const b = await createBackup(db, pw, __APP_VERSION__);
     await db.meta.put({ key: 'ultimoBackup', value: { at: b.createdAt, rows: b.rows } });
-    setReady(new File([b.text], `finanze-prova-backup-${b.createdAt.slice(0, 16).replace(/[:T]/g, '-')}.json`, { type: 'application/json' }));
+    setReady(new File([b.text], `analisimov-backup-${b.createdAt.slice(0, 16).replace(/[:T]/g, '-')}.json`, { type: 'application/json' }));
     setPw(''); setPw2(''); await refresh();
     setMsg({ bad: false, text: `Backup creato e verificato: ${b.rows} righe.` });
   });

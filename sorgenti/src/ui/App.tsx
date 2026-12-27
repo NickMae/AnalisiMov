@@ -15,9 +15,10 @@ import { Simulator } from './Simulate';
 import { Market, useMarket } from './Market';
 import { FinHistory } from './History';
 import { load, type Data } from './useData';
+import { integrity } from '../core/store';
 
 const db = new ProvaDB();
-let launch: Promise<unknown> | undefined;
+let launch: ReturnType<typeof recordLaunch> | undefined;
 const TABS = { home: 'Home', consigli: 'Consigli', spese: 'Spese', investi: 'Titoli', altro: 'Altro' } as const;
 const ICONS: Record<keyof typeof TABS, string> = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', spese: 'M5 4h14v16l-3-2-2 2-2-2-2 2-2-2-3 2zM8.5 9h7M8.5 13h5', investi: 'M4 20V10M10 20V4M16 20v-8M21 20H3', consigli: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z', altro: 'M5 12h.01M12 12h.01M19 12h.01' };
 
@@ -26,13 +27,14 @@ export function App() {
   const [acc, setAcc] = useState<string | undefined>();
   const [list, setList] = useState<Check[] | null>(null);
   const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState(false); const [broken, setBroken] = useState(false);
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
   const installed = isStandalone();
 
-  const refresh = useCallback(async () => { setData(await load(db)); setList(await checks(db)); }, []);
+  // I dati si vedono subito: rete e impronte si controllano dopo, senza far aspettare.
+  const refresh = useCallback(async () => { setList(null); setData(await load(db)); }, []);
   useEffect(() => {
-    if (installed) (launch ??= recordLaunch(db)).then(refresh).catch(() => setError(true));
+    if (installed) refresh().then(() => (launch ??= recordLaunch(db)).then((l) => setBroken(!l.intact)).catch(() => undefined)).catch(() => setError(true));
     if (!('serviceWorker' in navigator)) return;
     let reloading = false;
     const had = !!navigator.serviceWorker.controller;
@@ -45,6 +47,8 @@ export function App() {
     }).catch(() => undefined);
   }, [installed, refresh]);
 
+  useEffect(() => { if (tab === 'prove' && data && !list) Promise.resolve(launch).then(() => checks(db)).then(setList).catch(() => undefined); }, [tab, data, list]);
+  useEffect(() => { if (broken && data) integrity(db).then((x) => setBroken(!x.intact)).catch(() => undefined); }, [data, broken]);
   const market = useMarket(installed ? data : null);
   if (!installed) return <Install />;
   const go = (t: string) => { setTab(t); scrollTo(0, 0); };
@@ -54,12 +58,13 @@ export function App() {
       <main>
         {waiting && <section className="card warn"><h2>Nuova versione pronta</h2><p>Prima crea un backup. I dati restano nel database, ma è la tua rete di sicurezza.</p><button onClick={() => waiting.postMessage('ATTIVA')}>Aggiorna ora</button></section>}
         {error && <section className="card bad" role="alert"><h2>Archivio non disponibile</h2><p>Il database non si apre. Non cancellare l'app: chiudila e riaprila.</p></section>}
+        {broken && <section className="card bad" role="alert"><h2>Alcuni dati non tornano</h2><p>Qualche riga manca o è diversa da quando l'hai importata. Non cancellare l'app: ripristina l'ultimo backup.</p><button onClick={() => go('backup')}>Vai al backup</button></section>}
         {!data && !error && <p className="lead" role="status">Controllo dei dati in corso…</p>}
         {root === 'altro' && tab !== 'altro' && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
         {v && tab === 'home' && <Home {...v} go={go} m={market} />}{v && (tab === 'consigli' || tab === 'proposte') && <Advice key={tab} {...v} go={go} m={market} first={tab === 'proposte' ? 'proposte' : undefined} />}{v && (tab === 'spese' || tab === 'budget') && <Spend key={tab} {...v} first={tab === 'budget' ? 'budget' : undefined} />}{v && tab === 'investi' && <Invest {...v} go={go} feed={market.feed} series={market.series} />}{v && tab === 'analisi' && <Analysis {...v} m={market} go={go} />}{v && tab === 'altro' && <More {...v} go={go} />}
         {v && tab === 'mercato' && <Market {...v} m={market} go={go} />}{v && tab === 'simula' && <Simulator {...v} go={go} />}{v && tab === 'storico' && <FinHistory {...v} go={go} />}{v && tab === 'importa' && <FilesView {...v} go={go} account={acc} />}{v && tab === 'conti' && <Accounts {...v} titles={(id) => { setAcc(id); setTab('importa'); requestAnimationFrame(() => document.querySelector(`[data-fin="${id}"]`)?.scrollIntoView({ block: 'center' })); }} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
         {data && tab === 'backup' && <BackupView db={db} rows={data.rows} hasData={data.rows + data.statements.length + data.ops.length > 0} refresh={refresh} />}
-        {tab === 'prove' && <TestView db={db} list={list} refresh={refresh} />}
+        {tab === 'prove' && <TestView list={list} />}
       </main>
       <nav aria-label="Principale">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => <button key={t} aria-current={root === t ? 'page' : undefined} onClick={() => go(t)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[t]} /></svg>{TABS[t]}</button>)}</nav>
     </div>
