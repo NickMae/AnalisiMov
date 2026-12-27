@@ -62,7 +62,7 @@ function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) =
 const STEP: Record<string, number> = { mensile: 1, bimestrale: 2, trimestrale: 3, semestrale: 6, annuale: 12 };
 /** Risparmio ottenuto davvero: conta solo gli addebiti che dovevano arrivare e non sono arrivati. */
 function Saved({ data }: { data: Data }) {
-  const l = diaryOf(data).filter((e) => e.kind === 'taglio').map((e) => ({ e, s: saved(e, data.items, today()) })); if (!l.length) return null; const t = sum(l.map((x) => x.s?.cents ?? 0));
+  const l = diaryOf(data).filter((e) => e.kind === 'taglio').map((e) => ({ e, s: saved(e, data.items, data.asOf ?? today()) })); if (!l.length) return null; const t = sum(l.map((x) => x.s?.cents ?? 0));
   return <section className="card" id="risparmio-vero"><h2>Risparmio ottenuto davvero</h2><div className="big"><Amt c={t} /></div>{l.map(({ e, s }) => <div className="row" key={e.id}><span>{e.title}<small>{!s ? `deciso il ${day(e.at.slice(0, 10))}, servono movimenti più recenti` : s.came ? `ancora addebitato ${s.came} ${s.came === 1 ? 'volta' : 'volte'}: controlla la disdetta` : s.missed ? `${s.missed} ${s.missed === 1 ? 'addebito evitato' : 'addebiti evitati'}, controllato al ${day(s.asOf)}` : `prossimo addebito atteso il ${day(e.next!)}`}</small></span><strong className={s?.came ? 'down' : ''}><Amt c={s?.cents ?? 0} /></strong></div>)}<p className="note">Conto solo gli addebiti che dovevano arrivare e non sono arrivati.</p></section>;
 }
 function Pension() {

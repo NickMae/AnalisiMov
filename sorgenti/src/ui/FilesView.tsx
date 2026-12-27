@@ -20,6 +20,7 @@ import { isFund } from '../core/wealth';
 import { guessHeader, structureReport } from '../core/structure';
 import { readWorkbook, type Workbook } from '../core/xlsx';
 import { findLists, keep, ListReview, nameOf, ready, said, type Found } from './Lists';
+import { Notices } from './Notices';
 import { ReportBox } from './ReportBox';
 import type { Data } from './useData';
 
@@ -214,6 +215,7 @@ export function FilesView({ db, data, refresh, account, go }: { db: ProvaDB; dat
     <>
       <h1>Importa</h1><p className="lead">Tutto viene letto sul telefono.</p><Status />
       {busy && <div className="msg" role="status"><p>{busy}</p>{part !== null && <progress max={1} value={part} aria-label="Avanzamento" />}</div>}
+      <Notices db={db} data={data} refresh={refresh} />
       <section className="card" id="sez-conto"><h2>Conto Intesa</h2><p>Meglio l'Excel "Lista Operazioni": ha i nomi dei negozi. In alternativa registra o fotografa Tutti i movimenti{data.asOf ? `, scorrendo fino al ${day(data.asOf)}` : ''}.</p>
         {data.imports.filter((i) => !i.owner).map((i) => <div className="row" key={i.id}><span>{i.period.from ? `${day(i.period.from)} – ${day(i.period.to!)}` : 'Periodo non indicato'}<small>{i.failed ? 'Formato non riconosciuto' : `${i.read} movimenti`}{i.cards ? `, ${i.cards} di carte non seguite, esclusi` : ''}{i.problems ? `, ${i.problems} righe da controllare` : ''}. Importato il {fmt(i.importedAt)}</small></span><button className="plain" onClick={async () => { if (confirm('Eliminare questo file e i suoi movimenti?')) { await removeImport(db, i.id); await refresh(); } }}>Elimina</button></div>)}
         <label className="file">Scegli il file Excel<input id="intesa" type="file" onChange={(e) => pickExcel(e.currentTarget)} /></label><label className={'file' + (busy ? ' off' : '')}>Registrazione o screenshot<input data-sez="conto" type="file" accept="video/*,image/*" multiple disabled={!!busy} onChange={(e) => pickAll(e.currentTarget)} /></label></section>

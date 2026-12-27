@@ -25,10 +25,10 @@ import { judge, type Judged } from './Verdicts';
 
 export function Home({ db, data, refresh, go, m }: View & { go: (t: string) => void; m: Mkt }) {
   const [span, setSpan] = useState<'m' | 't' | 'a' | 'x'>('t'); const [picked, setWhat] = useState<'tutto' | 'banca' | null>(null); const [sheet, setSheet] = useState<'dettaglio' | 'spendo' | 'ordine' | null>(null);
-  const { lines, fineco: f, folio, items, cats, asOf } = data;
+  const { lines, fineco: f, folio, items, cats, seen } = data;
   if (!items.length && !folio) return <><h1>Benvenuto</h1><Empty title="Importa i primi dati"><p>Serve l'Excel "Lista Operazioni" di Intesa. Poi aggiungi gli screenshot, o una registrazione dello schermo, di Fineco e scrivi i saldi.</p><button onClick={() => go('importa')}>Importa</button></Empty></>;
   const missing = lines.filter((l) => l.cents === null).map((l) => (isFineco(l.id) && data.each.get(l.id)?.titles ? 'la liquidità di ' + label(l.id, data.names) : 'il saldo di ' + label(l.id, data.names)));
-  const ym = asOf?.slice(0, 7) ?? today().slice(0, 7); const now = inMonth(items, ym); const t = totals(now, cats);
+  const ym = seen?.slice(0, 7) ?? today().slice(0, 7); const now = inMonth(items, ym); const t = totals(now, cats);
   // Con pochi giorni di valori Fineco il patrimonio completo sarebbe una riga piatta: finche' non ha un mese di storia si apre su Intesa.
   const days = data.worth.length > 1 ? diffDays(data.worth[0].d, data.worth.at(-1)!.d) : 0; const short = days < 30 && data.bank.length > data.worth.length; const what = picked ?? (short ? 'banca' : 'tutto');
   const src = what === 'tutto' && data.worth.length > 1 ? data.worth : data.bank; const end = src.at(-1)?.d; const from = end ? { m: addDays(end, -30), t: addDays(end, -91), a: addDays(end, -365), x: '0' }[span] : '0'; const pts = src.filter((p) => p.d >= from);

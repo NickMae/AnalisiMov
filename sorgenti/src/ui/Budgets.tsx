@@ -16,7 +16,7 @@ export function budgetsOf(d: Data): Budget[] {
   return [...l, ...d.cats.filter((c) => c.budget && c.group === 'spesa' && !used.has(c.id)).map((c): Budget => ({ id: 'cat:' + c.id, name: c.name, cats: [c.id], cents: c.budget!, from: today().slice(0, 7), old: true }))];
 }
 /** Il mese da mostrare e' quello degli ultimi movimenti: un mese senza dati sembrerebbe a spesa zero. */
-export const budgetMonth = (d: Data) => { const a = d.asOf?.slice(0, 7), t = today().slice(0, 7); return a && a < t ? a : t; };
+export const budgetMonth = (d: Data) => { const a = d.seen?.slice(0, 7), t = today().slice(0, 7); return a && a < t ? a : t; };
 function Rounding({ data }: { data: Data }) {
   const [k, setK] = useState<'1' | '2' | '5'>('1'); const r = roundUp(data.items, data.cats, data.full, Number(k) * 100); if (!r || !r.month) return null;
   return <section className="card" id="arrotonda"><h2>Risparmiare con gli spiccioli</h2><p>Arrotondando ogni spesa metteresti da parte</p><Seg label="Arrotonda a" value={k} onChange={setK} options={{ 1: 'a 1 €', 2: 'a 2 €', 5: 'a 5 €' }} /><div className="big"><Amt c={r.month} /></div><small>al mese, <Amt c={r.year} /> all'anno, su circa {r.n} spese al mese</small><p className="note">L'app non sposta soldi: per farlo, imposta un bonifico fisso di questa cifra verso il salvadanaio o il PAC.</p></section>;

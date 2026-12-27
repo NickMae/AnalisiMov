@@ -1,4 +1,5 @@
 import { cardOf, topUps, type Card, type TopUps } from '../core/cards';
+import { asReadings, NOTICE, type NoticeStore } from '../core/notices';
 import { asFinMove, asMovement, rowKey, settle, spanOf, type Reading } from '../core/readings';
 import { alerts, fullMonths, monthsOf, recurring, refunds, type Alert, type Recurring } from '../core/analysis';
 import { adopt, classify, type Category, type Item, type Rule } from '../core/categories';
@@ -16,7 +17,7 @@ import { accounts, covered, FINECO, isFineco, latest, order, portfolioAll, withF
 export interface ImportInfo extends ImportRec { period: Period; read: number; cards: number; plastic: number; owner: string | null; problems: number; failed: boolean }
 export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
-  cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; said: SaidMap; maybe: Item[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>;
+  cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; /** Ultimo giorno con almeno un pagamento noto, notifiche comprese. `asOf` resta il giorno fino a cui non manca nulla. */ seen: string | null; /** Somma dei pagamenti da notifica dopo `asOf`. */ ahead: number; noticeOf: (card: string) => string | null; rec: Recurring[]; said: SaidMap; maybe: Item[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>;
   worth: Point[]; bank: Point[]; cc: Point[]; finecoSeries: FinPoint[]; current: Snapshot[]; holdings: { rows: Row[]; total: number; other: number }; meta: Instrument[]; ops: Op[]; positions: Map<string, Position>; comps: Map<string, Composition>; goals: Goal[]; settings: Map<string, unknown>;
   finImports: FinImport[]; moves: FinMove[]; cards: Card[]; topups: TopUps; readings: Reading[]; seenCards: Map<string, number>; readLive: Set<string>;
   covers: (a: string, b: string) => boolean; backupAt: string | null;
@@ -47,7 +48,8 @@ export async function load(db: ProvaDB): Promise<Data> {
   });
   // Righe lette dallo schermo o scritte a mano: valgono finche' non arriva il file della banca.
   const main = info.filter((i) => i.read > 0 || !(i.plastic + i.cards)); /* un file della sola carta non dice nulla sui giorni del conto */ const spans = main.filter((i) => !i.failed).map((i) => ({ ...i.period, at: i.importedAt }));
-  const bankReads = readings.filter((l) => l.bank !== 'fineco').flatMap((l): Reading[] => { if (!/^carta\b/i.test(l.account)) return [l]; const c = cardOf(l.account, cards); if (!c) { note(l.account, l.rows.length); return []; } return [{ ...l, account: c.id, rows: l.rows.filter((r) => r.date >= c.from) }]; });
+  const pairs = (conf.get('avvisicarte') as Record<string, string> | undefined) ?? {}; const noticeOf = (d: string) => pairs[d] ?? cardOf('Carta ' + d, cards)?.id ?? null; const notices = asReadings(conf.get('avvisi') as NoticeStore | undefined, noticeOf);
+  const bankReads = [...readings, ...notices].filter((l) => l.bank !== 'fineco').flatMap((l): Reading[] => { if (!/^carta\b/i.test(l.account)) return [l]; const c = cardOf(l.account, cards); if (!c) { note(l.account, l.rows.length); return []; } return [{ ...l, account: c.id, rows: l.rows.filter((r) => r.date >= c.from) }]; });
   const base = reconcile(all, decisions), cardBase = reconcile(plastic, decisions); const { live, swap } = settle(bankReads, [...base.active, ...cardBase.active], spans); const read = live.map(({ l, r }) => asMovement(l, r)); const onCard = (m: Movement) => cards.some((c) => c.id === m.account);
   const top = topUps([...base.active, ...read.filter((m) => !onCard(m))], [...cardBase.active, ...read.filter(onCard)], cards, Object.fromEntries(Object.entries(chosen).map(([k, v]) => [swap.get(k) ?? k, v])));
   const outcome: Outcome = { ...base, active: [...base.active, ...cardBase.active, ...[...read, ...top.extra].map((m) => ({ ...m, eff: m.date }))], joined: [...base.joined, ...cardBase.joined], open: [...base.open, ...cardBase.open], fees: new Map([...base.fees, ...cardBase.fees]), own: new Set([...base.own, ...cardBase.own, ...top.inner]) };
@@ -57,7 +59,8 @@ export async function load(db: ProvaDB): Promise<Data> {
   const first = classify(outcome, cats, rules, [...mine.values()]);
   const lines = accounts(outcome, balances, periods, finIds, cards.map((c) => c.id));
   const { total: all_, fineco, each } = withFineco(lines, snaps, balances); const total = all_ - (withPension ? 0 : fineco.pension ?? 0);
-  const asOf = [...periods.map((p) => p.to), ...live.filter((x) => x.l.bank === 'intesa' && !onCard({ account: x.l.account } as Movement)).map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; for (const c of cards) names.set(c.id, c.name);
+  const asOf = [...periods.map((p) => p.to), ...live.filter((x) => x.l.bank === 'intesa' && !x.l.id.startsWith(NOTICE) && !onCard({ account: x.l.account } as Movement)).map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; for (const c of cards) names.set(c.id, c.name);
+  const told = live.filter((x) => x.l.id.startsWith(NOTICE)); const seen1 = [asOf, ...told.map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; const ahead = told.filter((x) => !asOf || x.r.date > asOf).reduce((a, x) => a + x.r.cents, 0);
   const finOfficial = mergeMoves(finFiles); const finRead = settle(readings.filter((l) => l.bank === 'fineco'), finOfficial, finImports.map((i) => ({ from: i.from, to: i.to, at: i.importedAt }))).live.map(({ l, r }) => asFinMove(l, r, finOfficial));
   const items = asOf ? adopt(first, new Set(recurring(first, asOf).filter((r) => r.fixed && r.cadence === 'mensile').flatMap((r) => r.keys)), cats) : first;
   const said = (conf.get('abbonamenti') as SaidMap | undefined) ?? {}; const rec = asOf ? withSubs(recurring(items, asOf), items, said, asOf) : [];
@@ -68,7 +71,7 @@ export async function load(db: ProvaDB): Promise<Data> {
   const finecoSeries = finecoTogether(finIds.map((id) => finecoHistory(statements, snaps, id))); const current = latest(snaps); const forWorth = finecoSeries.map((p) => ({ d: p.d, v: p.v - (withPension ? 0 : p.pension) }));
   return {
     backupAt, finImports, moves: [...finOfficial, ...finRead].sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key)), cards, readings, topups: top, seenCards: seen, readLive: new Set([...live.map(({ l, r }) => rowKey(l, r)), ...finRead.map((m) => m.key)]), imports: info, outcome, decisions, snapshots: snaps, statements, lines, folio: portfolioAll(current), fineco, each, names, finIds, withPension, current, total, rows: raw.length + snapshots.reduce((a, s) => a + s.holdings.length, 0),
-    cats, rules, items, months, full: fullMonths(months, covers), asOf, rec, said, maybe: asOf ? maybeSubs(rec, items, said, asOf) : [], alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items),
+    cats, rules, items, months, full: fullMonths(months, covers), asOf, seen: seen1, ahead, noticeOf, rec, said, maybe: asOf ? maybeSubs(rec, items, said, asOf) : [], alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items),
     worth: finecoSeries.length ? combine([...hist, forWorth]) : combine(hist), bank: combine(hist), cc: combine(lines.filter((l) => l.id.startsWith('Conto ') && !isFineco(l.id)).map((l) => accountHistory(l, outcome, solid))), finecoSeries, holdings: rowsOf(current, meta), meta, ops, positions: positions(ops), comps: new Map(comps.map((c) => [c.holding, c])), goals, settings: new Map(settings.map((s) => [s.key, s.value])), covers,
   };
 }
