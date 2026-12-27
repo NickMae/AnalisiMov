@@ -1,0 +1,24 @@
+import { useEffect, useState } from 'react';
+import type { ProvaDB } from '../core/db';
+import { message } from '../core/errors';
+import { canUndo, create, discard, remove, unlock, weak, type Keeper, type Opened } from '../core/vault';
+import { Sheet } from './kit';
+
+export function Lock({ done }: { done: (o: Opened) => void }) {
+  const [p, setP] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [undo, setUndo] = useState(false); const [lost, setLost] = useState(false); const [sure, setSure] = useState('');
+  useEffect(() => { canUndo().then(setUndo).catch(() => undefined); }, []);
+  const go = async () => { if (!p || busy) return; setBusy(true); setErr(''); try { done(await unlock(p)); } catch (e) { setErr(message(e)); setBusy(false); } };
+  return <main className="lock"><section className="hero"><svg className="lockico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5zM12 15v2" /></svg><h1>AnalisiMov</h1><p>Scrivi il codice per aprire i tuoi dati.</p>
+    <div className="code"><input id="codice" type="password" aria-label="Codice" autoComplete="current-password" autoFocus value={p} enterKeyHint="go" onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} onChange={(e) => setP(e.target.value)} /><button disabled={!p || busy} onClick={() => void go()}>{busy ? 'Apro…' : 'Apri'}</button></div>{err && <p className="msg bad" role="alert">{err}</p>}</section>
+    {undo && <section className="card warn"><h2>Prima apertura con il codice</h2><p>I dati di prima ci sono ancora. Se il codice non funziona puoi tornare indietro: spariranno solo dopo il primo sblocco riuscito.</p><button className="second" onClick={async () => { await discard(); location.reload(); }}>Torna senza codice</button></section>}
+    <button className="plain" onClick={() => setLost(true)}>Ho dimenticato il codice</button>
+    {lost && <Sheet title="Codice dimenticato" close={() => setLost(false)}><p>Nessuno può recuperarlo, nemmeno io. I dati tornano solo da un backup di cui ricordi la password.</p><p>Per ripartire dal backup devo prima eliminare l'archivio cifrato da questo iPhone. Se non hai un backup, li perdi per sempre.</p><label className="field">Scrivi ELIMINA per confermare<input id="elimina" autoCapitalize="characters" value={sure} onChange={(e) => setSure(e.target.value)} /></label><button className="danger" disabled={sure.trim().toUpperCase() !== 'ELIMINA'} onClick={async () => { await discard(); location.reload(); }}>Elimina e riparti da un backup</button></Sheet>}</main>;
+}
+/** Attiva o toglie il codice. Si attiva solo dopo un ripristino di prova riuscito, fatto oggi e con gli stessi dati di adesso. */
+export function CodeCard({ db, keeper, ready }: { db: ProvaDB; keeper?: Keeper; ready: boolean }) {
+  const [on, setOn] = useState(false); const [a, setA] = useState(''); const [b, setB] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const bad = a ? weak(a) : null;
+  const run = async (f: () => Promise<void>) => { setBusy(true); setErr(''); try { await f(); location.reload(); } catch (e) { setErr(message(e)); setBusy(false); } };
+  if (keeper) return <section className="card" id="codice-card"><h2>Codice attivo</h2><p>I dati su questo iPhone sono cifrati. Il codice serve a ogni apertura e dopo cinque minuti fuori dall'app.</p>{err && <p className="msg bad" role="alert">{err}</p>}<button className="plain" disabled={busy} onClick={() => { if (confirm('Togliere il codice? I dati torneranno leggibili sul telefono.')) void run(() => remove({ db, keeper })); }}>Togli il codice</button></section>;
+  return <section className="card" id="codice-card"><h2>Proteggi con un codice</h2><p>Cifra i dati salvati su questo iPhone. Senza codice non li legge nessuno, nemmeno un'altra pagina sullo stesso indirizzo.</p><ul><li>Lo scrivi a ogni apertura.</li><li><strong>Se lo dimentichi, i dati tornano solo da un backup.</strong></li><li>Non protegge da chi ha in mano il telefono con l'app già aperta.</li></ul>
+    {!ready ? <p className="msg" data-serve-prova>Prima fai un backup e prova il ripristino qui sopra: è la tua via di ritorno.</p> : !on ? <button onClick={() => setOn(true)}>Scegli il codice</button> : <><label className="field">Codice, almeno 12 caratteri<input id="cod1" type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></label>{bad && <p className="msg bad">{bad}</p>}<label className="field">Ripetilo<input id="cod2" type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></label>{b && a !== b && <p className="msg bad">I due codici non coincidono.</p>}<button onClick={() => void run(() => create(db, a))} disabled={busy || !a || !!bad || a !== b}>{busy ? 'Cifro e controllo…' : 'Attiva il codice'}</button></>}{err && <p className="msg bad" role="alert">{err}</p>}</section>;
+}

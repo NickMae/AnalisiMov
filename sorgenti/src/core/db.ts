@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable, type Table } from 'dexie';
+import Dexie, { type DexieOptions, type EntityTable, type Table } from 'dexie';
 import { DEFAULTS, type Category, type Override, type Rule } from './categories';
 import type { Composition } from './composition';
 import type { Op } from './engine';
@@ -44,8 +44,8 @@ export class ProvaDB extends Dexie {
   goals!: EntityTable<Goal, 'id'>;
   finAccounts!: EntityTable<FinAccount, 'id'>;
   settings!: EntityTable<Setting, 'key'>;
-  constructor(name = 'finanze-prova', schema: number = __SCHEMA__) {
-    super(name);
+  constructor(name = 'finanze-prova', schema: number = __SCHEMA__, where?: DexieOptions) {
+    super(name, where);
     // Regola: una versione pubblicata non si modifica mai, se ne aggiunge un'altra.
     this.version(1).stores({ meta: 'key', imports: '++id, &sha256, slot', rawRows: '[importId+sheet+row], importId', launches: '++id' });
     if (schema >= 2) {
