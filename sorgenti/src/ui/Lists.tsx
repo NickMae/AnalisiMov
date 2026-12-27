@@ -10,16 +10,17 @@ import { label } from './Accounts';
 import type { Data } from './useData';
 
 export interface Found { bank: 'intesa' | 'fineco'; account: string | null; whole: boolean; rows: ReadRow[] }
-const last4 = (s: string) => /(\d{4})$/.exec(s)?.[1];
 /** Da foto o fotogrammi alle liste di movimenti, una per conto. `texts` e' la prima lettura: solo le schermate giuste vengono rilette meglio. */
-export async function findLists(shots: Blob[], texts: string[], data: Data, tell: (n: number, of: number) => void): Promise<{ found: Found[]; rest: number[] }> {
+export async function findLists(shots: Blob[], texts: string[], data: Data, tell: (n: number, of: number) => void, target?: string): Promise<{ found: Found[]; rest: number[] }> {
   const kind = texts.map(listOf); const idx = kind.flatMap((k, i) => (k ? [i] : [])); const rest = kind.flatMap((k, i) => (k ? [] : [i])); if (!idx.length) return { found: [], rest };
   const sharp = await readLists(idx.map((i) => shots[i]), (n) => tell(n, idx.length)); const found: Found[] = []; const known = [...new Set(data.lines.map((l) => l.id))].filter((id) => !isFineco(id) && /^conto/i.test(id));
   for (const bank of ['intesa', 'fineco'] as const) {
     const frames = idx.flatMap((i, n) => (kind[i] === bank ? [bank === 'intesa' ? parseIntesaList(sharp[n]) : parseFinecoList(sharp[n])] : [])); const s = stitch(frames); if (!s.rows.length) continue; const rows = check(s.rows, today());
-    if (bank === 'fineco') { found.push({ bank, account: guessFineco(rows, data.moves, data.finIds.filter((id) => !isFund(id))), whole: s.whole, rows }); continue; }
+    if (bank === 'fineco') { found.push({ bank, account: target && isFineco(target) ? target : guessFineco(rows, data.moves, data.finIds.filter((id) => !isFund(id))), whole: s.whole, rows }); continue; }
     // Un numero di conto letto quasi giusto e' comunque quello che l'app conosce gia'.
-    const fix = (a: string) => (known.includes(a) || /^carta/i.test(a) ? a : known.find((x) => last4(x) === last4(a)) ?? (known.length === 1 ? known[0] : a)); const by = new Map<string, ReadRow[]>(); for (const r of rows) { const a = r.account ? fix(r.account) : ''; by.set(a, [...(by.get(a) ?? []), r]); } for (const [account, l] of by) found.push({ bank, account: account || null, whole: s.whole && !by.has(''), rows: l });
+    // Un numero diverso, invece, puo' essere un'altra carta: si chiede. Dalla sezione di una carta la risposta e' gia' nota.
+    const mine = target && data.cards.find((c) => c.id === target); const almost = (a: string, b: string) => { const x = a.replace(/\D/g, ''), y = b.replace(/\D/g, ''); return x.length === y.length && [...x].filter((q, i) => q !== y[i]).length <= 1; };
+    const fix = (a: string) => { if (known.includes(a)) return a; const c = a && cardOf(a, data.cards); if (c) return c.id; const n = a && !/^carta/i.test(a) ? known.find((x) => almost(x, a)) : undefined; return n ?? (mine ? mine.id : /^carta/i.test(a) ? a : ''); }; const by = new Map<string, ReadRow[]>(); for (const r of rows) { const a = fix(r.account ?? ''); by.set(a, [...(by.get(a) ?? []), r]); } for (const [account, l] of by) found.push({ bank, account: account || null, whole: s.whole && !by.has(''), rows: l });
   }
   return { found, rest };
 }

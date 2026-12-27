@@ -124,3 +124,13 @@ C='Conto 9999/00001111'; K='Carta 0000/00002222'
 L=[('22.11.2026','Pagamento Tramite Pos','-6,30',C,1),('22.11.2026','Pagamento Tramite Pos','-6,30',C,1),('22.11.2026','Ricarica carta prepagata','-100,00',C,0),('21.11.2026','Pagamento Tramite Pos','-121,45',C,1),('21.11.2026','Arrotondamento operazioni','-1,15',C,0),('21.11.2026','Pasticceria Finta','-16,80',C,0),('20.11.2026','Merceria Finta','-8,40',C,0)]
 elenco_intesa('mov1',L[:4],True); elenco_intesa('mov2',L[2:],False); elenco_intesa('movcarta',[('23.11.2026','Libreria Finta','-12,00',K,0),('22.11.2026','Ricarica ricevuta','+100,00',K,0)],True)
 elenco_fineco('finmov1',[(['Compravendita Titoli GAM BOND-','ACC Qta/Val.nom. 3,000000'],'903,60','20/11/2026'),(['PREVIDENZA FINTA Rata 250000001','Dec 19.11.2026'],'-90,00','19/11/2026'),(['Compravendita Titoli BETA FINTA','Qta/Val.nom. 2,000000'],'-41,20','18/11/2026'),(['Canone Mensile Conto Ottobre 2026'],'-7,10','06/11/2026')],'Novembre 2026')
+
+# Seconda carta inventata: la stessa operazione prima fotografata e poi in un Excel che contiene solo la carta.
+elenco_intesa('movcarta2',[('13.11.2026','Cartoleria Finta','-9,00','Carta 0000/00003333',0),('12.11.2026','Ricarica ricevuta','+61,00','Carta 0000/00003333',0)],True)
+wb=openpyxl.load_workbook(out+'/intesa1.xlsx'); ws=wb.active; ws['C15']=2
+for r in range(21,40):
+    for c in range(1,9): ws.cell(r,c).value=None
+for k,(g,op,amt) in enumerate(((13,'Cartoleria Finta',-9.0),(12,'Ricarica ricevuta',61.0))):
+    for i,v in enumerate([d.datetime(2026,11,g),op,'inventato','Carta 0000/00003333','SI','Altre uscite','EUR',amt]): ws.cell(21+k,i+1,v)
+    ws.cell(21+k,1).number_format='mm-dd-yy'
+wb.save(out+'/cartasola.xlsx')
