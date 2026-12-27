@@ -10,7 +10,8 @@ import { scen } from '../core/whatif';
 import { Verdicts } from './Verdicts';
 import type { Mkt } from './Market';
 import { CanI, Cover } from './Cover';
-import { Amt, Empty, Seg, Sheet, type View } from './kit';
+import { basisOf, stale, type Basis } from '../core/basis';
+import { Amt, BasisLine, Empty, Seg, Sheet, type View } from './kit';
 import type { Data } from './useData';
 
 const hidden = (d: Data) => (d.settings.get('visti') as Record<string, string> | undefined) ?? {};
@@ -23,8 +24,11 @@ export function adviceInput(d: Data): Input | null {
 export function activeTips(d: Data): Tip[] { const x = adviceInput(d); if (!x) return []; const h = hidden(d); const now = Date.now(); return tips(x).filter((t) => !(h[t.id] && now - Date.parse(h[t.id]) < 90 * 86400000)); }
 const AREA = { subito: 'Da vedere subito', risparmio: 'Dove puoi risparmiare', sicurezza: 'Prima la riserva', portafoglio: 'Sul portafoglio' } as const;
 
-export function TipCard({ t, done }: { t: Tip; done?: () => void }) {
-  return <section className="card tip" data-tip={t.id}><div className="tiphead"><h2 className="amt-line">{t.title}</h2>{(t.year > 0 || t.once) && <span className="gain">{t.sure ? '' : '≈ '}<Amt c={t.once ?? t.year} /><small>{t.once ? 'una volta' : "all'anno"}</small></span>}</div><p className="amt-line">{t.why}</p><p className="todo-line amt-line"><strong>Cosa fare.</strong> {t.todo}</p>{done && <button className="plain" onClick={done}>Fatto, o non mi interessa</button>}</section>;
+/** Consigli sospesi: i dati su cui si reggono sono troppo vecchi. */
+export const tipBasis = (d: Data, t: Tip): Basis => basisOf(t, d.asOf, d.current.map((s) => s.date).sort()[0] ?? null, d.full.length);
+export const splitTips = (d: Data) => { const l = activeTips(d).map((t) => ({ t, b: tipBasis(d, t) })); return { live: l.filter((x) => !stale(x.b, today())), held: l.filter((x) => stale(x.b, today())) }; };
+export function TipCard({ t, b, done }: { t: Tip; b: Basis; done?: () => void }) {
+  return <section className="card tip" data-tip={t.id}><div className="tiphead"><h2 className="amt-line">{t.title}</h2>{(t.year > 0 || t.once) && <span className="gain">{t.sure ? '' : '≈ '}<Amt c={t.once ?? t.year} /><small>{t.once ? 'una volta' : "all'anno"}</small></span>}</div><p className="amt-line">{t.why}</p><p className="todo-line amt-line"><strong>Cosa fare.</strong> {t.todo}</p><BasisLine b={b} />{done && <button className="plain" onClick={done}>Fatto, o non mi interessa</button>}</section>;
 }
 export function Advice(v: View & { go: (t: string) => void; m: Mkt; first?: 'proposte' }) {
   const [tab, setTab] = useState<'consigli' | 'proposte' | 'copertura' | 'piano'>(v.first ?? 'consigli'); const x = adviceInput(v.data);
@@ -32,15 +36,15 @@ export function Advice(v: View & { go: (t: string) => void; m: Mkt; first?: 'pro
   return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', proposte: 'Titoli', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'proposte' ? <Verdicts {...v} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
 }
 function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) => void }) {
-  const list = activeTips(data); const [set, setSet] = useState(false); const [floor, setFloor] = useState(false); const [again, setAgain] = useState(false); const [msg, setMsg] = useState('');
-  const year = sum(list.map((t) => t.year)); const judge = data.rec.filter((r) => r.active && r.cents < 0 && r.cat !== 'casa'); const v = verdicts(data); const open = judge.filter((r) => !v[r.id]); const out = monthlyOut(x);
+  const { live, held } = splitTips(data); const list = live.map((x) => x.t); const [set, setSet] = useState(false); const [floor, setFloor] = useState(false); const [again, setAgain] = useState(false); const [msg, setMsg] = useState('');
+  const judge = data.rec.filter((r) => r.active && r.cents < 0 && r.cat !== 'casa'); const v = verdicts(data); const open = judge.filter((r) => !v[r.id]); const out = monthlyOut(x);
   const vote = async (id: string, k: 'tengo' | 'taglio' | null) => { const n = { ...v }; if (k) n[id] = k; else delete n[id]; await saveSetting(db, 'esame', n); await refresh(); };
   return <>
-    {year > 0 && <section className="hero"><h1>Puoi recuperare circa</h1><div className="big"><Amt c={year} /></div><p>all'anno, sommando i consigli con un importo. Dove vedi ≈ dipende da un'ipotesi scritta nel consiglio.</p></section>}
     {(data.full.length < 6 || !data.cc.length) && <section className="card warn" data-need><h2>Dammi più storia, ti do più consigli</h2><p>{data.full.length < 6 && `${data.full.length === 0 ? 'Non hai ancora un mese completo' : data.full.length === 1 ? 'Hai un mese completo' : `Hai ${data.full.length} mesi completi`} di movimenti. Esporta da Intesa gli ultimi 12 mesi: servono per rincari, pagamenti fissi, commissioni e categorie che crescono.`} {!data.cc.length && 'Scrivi anche il saldo del conto: senza, non posso dirti quanto puoi investire.'}</p><div className="two"><button className="second" onClick={() => go('importa')}>Importa</button><button className="second" onClick={() => go('conti')}>Scrivi i saldi</button></div></section>}
     <Pension />
-    {(Object.keys(AREA) as (keyof typeof AREA)[]).map((a) => { const l = list.filter((t) => t.area === a); return l.length ? <div className="stack" key={a}><h3>{AREA[a]}</h3>{l.map((t) => <TipCard key={t.id} t={t} done={async () => { await saveSetting(db, 'visti', { ...hidden(data), [t.id]: new Date().toISOString() }); await refresh(); }} />)}</div> : null; })}
-    {!list.length && <p className="msg">Nessun consiglio aperto. Con più mesi di movimenti ne compariranno altri.</p>}
+    {(Object.keys(AREA) as (keyof typeof AREA)[]).map((a) => { const l = list.filter((t) => t.area === a); return l.length ? <div className="stack" key={a}><h3>{AREA[a]}</h3>{l.map((t) => <TipCard key={t.id} t={t} b={tipBasis(data, t)} done={async () => { await saveSetting(db, 'visti', { ...hidden(data), [t.id]: new Date().toISOString() }); await refresh(); }} />)}</div> : null; })}
+    {held.length > 0 && <section className="card warn" data-sospesi><h2>{held.length === 1 ? 'Un consiglio sospeso' : `${held.length} consigli sospesi`}</h2><p>I dati sono troppo vecchi per fidarsi: {held.map((x) => x.t.title).join('; ')}.</p><button className="second" onClick={() => go('importa')}>Aggiorna i dati</button></section>}
+    {!list.length && !held.length && <p className="msg">Nessun consiglio aperto. Con più mesi di movimenti ne compariranno altri.</p>}
     {judge.length > 0 && <section className="card"><h2>{open.length ? 'Ti serve ancora?' : 'Pagamenti ricorrenti valutati'}</h2><p className="note">Rispondi una volta: quelli da tagliare entrano nel conto del risparmio.</p>{judge.map((r) => <div className="ask" key={r.id}><div className="row"><span>{r.label}<small>{r.cadence}{v[r.id] ? `, ${v[r.id] === 'tengo' ? 'lo tieni' : 'da tagliare'}` : ''}</small></span><strong><Amt c={-r.monthly * 12} /> /anno</strong></div>{v[r.id] ? <button className="plain" onClick={() => vote(r.id, null)}>Cambia risposta</button> : <div className="two"><button className="second" onClick={() => vote(r.id, 'tengo')}>Sì, lo tengo</button><button className="second" onClick={() => vote(r.id, 'taglio')}>No, da tagliare</button></div>}</div>)}</section>}
     <section className="card"><h2>Ricomincia</h2><p>I consigli si ricalcolano da soli a ogni nuovo dato. Se vuoi, puoi cancellare le tue risposte e ripartire da zero.</p><button className="second" onClick={() => setAgain(true)}>Rigenera i consigli da zero</button>{msg && <p className="msg" role="status">{msg}</p>}</section>
     <section className="card"><h2>Le tue ipotesi</h2><div className="row"><span>Riserva per imprevisti<small>{out > 0 ? <>{x.months} mesi, <Amt c={Math.round(out * x.months)} /></> : `${x.months} mesi di spese`}</small></span><button className="plain" onClick={() => setSet(true)}>Modifica</button></div><div className="row"><span>Soglia minima di liquidità<small>vale se supera i mesi di riserva</small></span><button className="plain" onClick={() => setFloor(true)}>{x.floor ? <Amt c={x.floor} /> : 'Imposta'}</button></div>{!!x.planned && <div className="row"><span>Spese previste entro un anno<small>da Simula, Eventi previsti</small></span><strong><Amt c={x.planned} /></strong></div>}{!!x.goals && <div className="row"><span>Già destinati a obiettivi</span><strong><Amt c={x.goals} /></strong></div>}{x.cashOut?.map((o) => <p className="msg bad" key={o.name}>Non conto la liquidità di {o.name}: {o.why}.</p>)}<div className="row"><span>Rendimento netto di un deposito<small>{x.rates.label}</small></span><strong>{x.rates.net.toLocaleString('it-IT')}%</strong></div></section>
