@@ -7,7 +7,8 @@ import { saveOverride, saveRule } from '../core/store';
 import { Budgets } from './Budgets';
 import { Calendar } from './Calendar';
 import { Amt, Bars, CatIcon, Empty, Meter, pct, Seg, type View } from './kit';
-import { MoveRow, MoveSheet, waitingOf } from './Move';
+import { MoveRow, MoveSheet, sayEvery, waitingOf } from './Move';
+import { hint } from '../core/subs';
 import { review } from '../core/review';
 
 type Tab = 'mese' | 'movimenti' | 'calendario' | 'budget' | 'fissi';
@@ -54,11 +55,16 @@ function List({ data, open, cat, setCat }: View & { open: (i: Item) => void; cat
     {more ? <div className="three"><label className="field">Dal<input type="date" value={a} onChange={(e) => setA(e.target.value)} /></label><label className="field">Al<input type="date" value={b} onChange={(e) => setB(e.target.value)} /></label><label className="field">Almeno €<input inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} /></label></div> : <button className="plain" onClick={() => setMore(true)}>Altri filtri</button>}
     <section className="card"><div className="row"><span id="trovati">{l.length} {l.length === 1 ? 'movimento' : 'movimenti'}</span><strong><Amt c={sum(l.map((i) => i.cents))} /></strong></div>{days.map(([d, x]) => <div className="dayg" key={d}><div className="dayh"><span>{weekday(d)}</span><span><Amt c={sum(x.filter((i) => groupOf(i) !== 'trasferimento').map((i) => i.cents))} /></span></div>{x.map((i) => <MoveRow key={i.key} i={i} data={data} open={open} bare />)}</div>)}{l.length > n && <button className="second" onClick={() => setN(n + 100)}>Mostra altri</button>}</section></>;
 }
-function Fixed({ data }: View) {
+function Ask({ db, data, refresh, i }: View & { i: Item }) {
+  const [name, setName] = useState(hint(i)); const say = async (e: 'mensile' | 'annuale' | 'no') => { await sayEvery(db, data, i, e, e === 'no' ? undefined : name.trim() || i.label); await refresh(); };
+  return <div className="ask" data-forse={i.shop}><div className="row"><span>{i.label}<small>{day(i.date)}</small></span><strong><Amt c={i.cents} /></strong></div><label className="field">Nome<input value={name} onChange={(e) => setName(e.target.value)} /></label><div className="two"><button className="second" onClick={() => say('mensile')}>Ogni mese</button><button className="second" onClick={() => say('annuale')}>Ogni anno</button></div><button className="plain" onClick={() => say('no')}>Non è un abbonamento</button></div>;
+}
+function Fixed(v: View) {
+  const { data } = v; const asks = data.maybe.length > 0 && <section className="card warn" id="forse"><h2>Sono abbonamenti?</h2><p className="note">Apple e altri negozi non scrivono per cosa hai pagato. Rispondi una volta: vale per tutti i pagamenti uguali.</p>{data.maybe.slice(0, 5).map((i) => <Ask key={i.key} {...v} i={i} />)}</section>;
   const live = data.rec.filter((r) => r.active); const out = live.filter((r) => r.cents < 0); const inc = live.filter((r) => r.cents > 0); const gone = data.rec.filter((r) => !r.active && r.cents < 0);
-  const Row = ({ r }: { r: (typeof live)[number] }) => <div className="row"><span>{r.label}<small>{r.cadence}, {r.active ? `${data.asOf && r.next <= data.asOf ? 'atteso dal' : 'prossimo il'} ${day(r.next)}` : `ultimo il ${day(r.last)}`}{r.before !== null ? <>, prima <Amt c={r.before} /></> : ''}</small></span><strong className={r.cents > 0 ? 'up' : ''}><Amt c={r.cents} /></strong></div>;
-  if (!data.rec.length) return <Empty title="Nessuna ricorrenza trovata"><p>Servono almeno tre pagamenti regolari allo stesso esercente. Con più mesi di movimenti compariranno qui.</p></Empty>;
+  const Row = ({ r }: { r: (typeof live)[number] }) => <div className="row"><span>{r.label}<small>{r.guess === 'nome' ? 'di solito mensile' : r.cadence}, {r.active ? `${data.asOf && r.next <= data.asOf ? 'atteso dal' : 'prossimo il'} ${day(r.next)}` : `ultimo il ${day(r.last)}`}{r.before !== null ? <>, prima <Amt c={r.before} /></> : ''}</small></span><strong className={r.cents > 0 ? 'up' : ''}><Amt c={r.cents} /></strong></div>;
+  if (!data.rec.length) return <>{asks}<Empty title="Nessuna ricorrenza trovata"><p>Gli abbonamenti più noti compaiono dal primo pagamento, gli altri dopo tre pagamenti regolari. Puoi anche aprire un movimento e indicare che è un abbonamento.</p></Empty></>;
   const fixed = out.filter((r) => r.fixed), vary = out.filter((r) => !r.fixed); const m = -sum(out.map((r) => r.monthly));
-  return <><section className="card"><small>Impegni ricorrenti al mese</small><div className="big"><Amt c={m} /></div><p className="note"><Amt c={m * 12} /> all'anno. Riconosciuti dalla regolarità di date e importi.</p></section>
+  return <>{asks}<section className="card"><small>Impegni ricorrenti al mese</small><div className="big"><Amt c={m} /></div><p className="note"><Amt c={m * 12} /> all'anno. Riconosciuti da date e importi regolari, dal nome del servizio o da una tua risposta.</p></section>
     {fixed.length > 0 && <section className="card"><h2>Importo fisso</h2><p className="note">Abbonamenti, rate, canoni.</p>{fixed.map((r) => <Row key={r.id} r={r} />)}</section>}{vary.length > 0 && <section className="card"><h2>Importo variabile</h2><p className="note">Utenze e simili: mostro il valore tipico.</p>{vary.map((r) => <Row key={r.id} r={r} />)}</section>}{inc.length > 0 && <section className="card"><h2>Entrate regolari</h2>{inc.map((r) => <Row key={r.id} r={r} />)}</section>}{gone.length > 0 && <section className="card"><details><summary>Non più attive: {gone.length}</summary>{gone.map((r) => <Row key={r.id} r={r} />)}</details></section>}</>;
 }

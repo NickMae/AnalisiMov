@@ -35,7 +35,7 @@ const WORDS: [RegExp, string][] = [
   [/parchegg|parking|garage|taxi|uber|trenital|trenord|italo\b|ferrovi|metro\b|\batm\b|\batb\b|autobus|bus\b|flixbus|easypark|moovit|enjoy|bird|lime\b/i, 'trasporti'],
   [/farmac|parafarm|medic|dentist|odontoi|ospedal|clinic|poliambul|ottic|fisioter|ambulat|laborator[io]+ anal|psicolog|veterin|sanitar/i, 'salute'],
   [/hotel|albergh?o|b&b|booking|airbnb|expedia|ryanair|easyjet|wizz|ita airways|volotea|resort|camping|ostello|agriturism|rooms\b|viaggi|tour\b|museo|traghett/i, 'viaggi'],
-  [/enel|a2a|edison|iren\b|hera\b|acea|sorgenia|illumia|plenitude|\bgas\b|luce|acqued|\btim\b|vodafone|windtre|fastweb|ho\.? ?mobile|tiscali|energia|teleris/i, 'bollette'],
+  [/enel|a2a|edison|iren\b|hera\b|acea|sorgenia|illumia|plenitude|\bgas\b|luce|acqued|\btim\b|vodafone|windtre|iliad|kena ?mobile|very ?mobile|fastweb|ho\.? ?mobile|tiscali|energia|teleris/i, 'bollette'],
   [/affitto|canone locaz|condomin|mutuo|ikea|leroy|brico|\bobi\b|ferrament|arred|mobili|casaling|giardin|idraulic|elettricist/i, 'casa'],
   [/amazon|zalando|\bh&?m\b|zara|ovs\b|decathlon|mediaworld|unieuro|euronics|abbigl|calzat|scarpe|boutique|gioiell|profumer|sephora|douglas|kiko|tigota|acqua ?(e|&) ?sapone|ebay|temu|shein|vinted|primark|intimissimi|calzedonia|parrucch|barbier|estetic|centro comm/i, 'shopping'],
   [/scuola|asilo|nido\b|infanz|prenatal|chicco|giocatt|toys|bimb|bambin|babysit|ludotec|pannolin|pediatr/i, 'famiglia'],
@@ -49,6 +49,9 @@ const byName = (text: string) => WORDS.find(([r]) => r.test(text))?.[1];
 const clean = (s: string) => /^(www\.)?(amazon|amzn)\b\S*(\s|\*|$)/i.test(s) && /\*|^www|^amzn/i.test(s) ? 'Amazon' : s.replace(/^paypal\s*\*\s*/i, '').replace(/^(addebito diretto|bonifico)\b.*?\b(a favore di|favore)\s+/i, '').replace(/\s+mandato\b.*$/i, '').replace(/^pagamento su pos\s+/i, '');
 /** Nome leggibile: per i pagamenti in attesa il nome sta nei dettagli. */
 export const labelOf = (m: Pick<Movement, 'title' | 'details'>) => clean(/^pagamento pos$/i.test(m.title) ? m.details : m.title).trim() || m.title;
+/** Nome chiaro dei servizi che la banca scrive in codice. Cambia solo il testo mostrato, mai la chiave usata dalle regole. */
+const NICE: [RegExp, string][] = [[/^itunes|^apple\.com/i, 'Apple'], [/^netflix/i, 'Netflix'], [/^iliad/i, 'Iliad'], [/^spotify/i, 'Spotify']];
+export const niceOf = (m: Pick<Movement, 'title' | 'details'>) => { const l = labelOf(m); return NICE.find(([r]) => r.test(l))?.[1] ?? l; };
 /** Chiave dell'esercente: minuscole, senza numeri, forme societarie e punteggiatura, prime tre parole. */
 export const shopOf = (m: Pick<Movement, 'title' | 'details'>) => labelOf(m).toLowerCase().replace(/[^a-zà-ù ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !['srl', 'spa', 'snc', 'sas', 'di', 'the', 'via'].includes(w)).slice(0, 3).join(' ') || 'senza nome';
 
@@ -85,7 +88,7 @@ export function classify(o: Outcome, cats: Category[], rules: Rule[], overrides:
       if (cat && (m.cents > 0) !== (known.get(cat)!.group === 'entrata') && known.get(cat)!.group !== 'trasferimento') cat = undefined;
       if (!cat) { cat = pick(m.cents > 0 ? 'entrate' : 'altro') ?? cats.find((c) => c.group === (m.cents > 0 ? 'entrata' : 'spesa'))?.id ?? 'altro'; by = 'nessuna'; }
     }
-    return { ...m, cat, by, shop, label: labelOf(m), inner: known.get(cat)?.group === 'trasferimento', note: v?.note, refundOf: v?.refundOf, toFineco: to === 'fineco', over: v };
+    return { ...m, cat, by, shop, label: niceOf(m), inner: known.get(cat)?.group === 'trasferimento', note: v?.note, refundOf: v?.refundOf, toFineco: to === 'fineco', over: v };
   });
   // Un rimborso riduce la categoria della spesa originale.
   const byKey = new Map(list.map((i) => [i.key, i]));

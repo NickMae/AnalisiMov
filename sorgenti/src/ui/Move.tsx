@@ -5,10 +5,13 @@ import { waiting, type Waiting } from '../core/review';
 import { ownKey } from '../core/reconcile';
 import { decide, saveOverride, saveRule, saveSetting } from '../core/store';
 import { dropByHand } from './Cards';
+import { subKey, type Said } from '../core/subs';
 import { trip } from '../core/trips';
 import { tripsOf } from './Trips';
 import { CatIcon, Amt, Sheet, type View } from './kit';
 
+/** Vale per questo esercente a questo prezzo, anche nei prossimi file. */
+export const sayEvery = (db: View['db'], d: View['data'], i: Item, every: Said['every'] | '', name?: string) => { const { [subKey(i)]: old, ...rest } = d.said; return saveSetting(db, 'abbonamenti', every ? { ...rest, [subKey(i)]: { ...old, every, ...(name ? { name } : {}) } } : rest); };
 export const waitsOf = (d: View['data']) => (d.settings.get('attesi') as Waiting | undefined) ?? {};
 export const waitingOf = (d: View['data']) => waiting(waitsOf(d), d.items, today());
 export function MoveRow({ i, data, open, bare }: { i: Item; data: View['data']; open: (i: Item) => void; bare?: boolean }) {
@@ -34,6 +37,7 @@ export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; clo
     {src && <div className="stack"><p>Rimborso di {src.label} del {day(src.date)}.</p><button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, refundOf: undefined, notRefund: true }))}>Scollega</button></div>}
     {i.cents < 0 && !i.inner && <button className="plain" id="attendi" onClick={() => run(async () => { const w = { ...waitsOf(data) }; if (w[i.key]) delete w[i.key]; else w[i.key] = { at: new Date().toISOString(), cents: -i.cents }; await saveSetting(db, 'attesi', w); })}>{waitsOf(data)[i.key] ? 'Non aspetto più il rimborso' : 'Aspetto un rimborso'}</button>}
     {i.cents < 0 && !i.inner && !waitsOf(data)[i.key] && <label className="field">Dividi con altri<select id="dividi" value="" onChange={(e) => { const n = Number(e.target.value); if (n > 1) void run(() => saveSetting(db, 'attesi', { ...waitsOf(data), [i.key]: { at: new Date().toISOString(), cents: Math.round((-i.cents * (n - 1)) / n) } })); }}><option value="">Non divisa</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{`In ${n}: ti spettano ${euro(Math.round((-i.cents * (n - 1)) / n))}`}</option>)}</select></label>}
+    {i.cents < 0 && !i.inner && !i.shop.startsWith('~') && i.kind !== 'commissione' && <label className="field">È un abbonamento?<select id="abbonamento" value={data.said[subKey(i)]?.every ?? ''} onChange={(e) => run(() => sayEvery(db, data, i, e.target.value as Said['every'] | ''))}><option value="">{((r) => (r ? `Riconosciuto: ${r.cadence}` : 'Non indicato'))(data.rec.find((r) => r.keys.includes(i.key)))}</option><option value="mensile">Sì, ogni mese</option><option value="annuale">Sì, ogni anno</option><option value="no">No</option></select></label>}
     {trips.length > 0 && i.cents < 0 && !i.inner && <div className="chips">{trips.map(({ t, inside }) => <button key={t.id} aria-pressed={inside} onClick={() => run(() => saveSetting(db, 'eventi', tripsOf(data).map((x) => (x.id !== t.id ? x : inside ? { ...x, add: (x.add ?? []).filter((k) => k !== i.key), skip: [...(x.skip ?? []), i.key] } : { ...x, skip: (x.skip ?? []).filter((k) => k !== i.key), add: [...(x.add ?? []), i.key] }))))}>{inside ? 'Togli da ' : 'Aggiungi a '}{t.name}</button>)}</div>}
     <label className="field">Nota<input value={note} onChange={(e) => setNote(e.target.value)} /></label>{note !== (i.note ?? '') && <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, note: note.trim() || undefined }))}>Salva la nota</button>}
     {data.cards.length > 0 && i.cents < 0 && !data.cards.some((c) => c.id === i.account) && i.kind !== 'salvadanaio' && (() => { const now = data.topups.pairs.some((p) => p.out.key === i.key); const cards = data.cards.filter((c) => c.from <= i.date); const set = (v: string) => run(() => saveSetting(db, 'ricariche', { ...((data.settings.get('ricariche') as Record<string, string> | undefined) ?? {}), [i.key]: v })); return cards.length === 0 ? null : !i.inner ? cards.map((c) => <button className="second" key={c.id} data-ricarica onClick={() => set(c.id)}>È una ricarica di {c.name}</button>) : now ? <button className="plain" onClick={() => set('')}>Non è una ricarica della carta</button> : null; })()}

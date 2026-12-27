@@ -2,6 +2,7 @@ import { cardOf, topUps, type Card, type TopUps } from '../core/cards';
 import { asFinMove, asMovement, rowKey, settle, spanOf, type Reading } from '../core/readings';
 import { alerts, fullMonths, monthsOf, recurring, refunds, type Alert, type Recurring } from '../core/analysis';
 import { adopt, classify, type Category, type Item, type Rule } from '../core/categories';
+import { maybeSubs, withSubs, type SaidMap } from '../core/subs';
 import type { Composition } from '../core/composition';
 import type { Decision, Goal, ImportRec, ProvaDB, Snapshot } from '../core/db';
 import { positions, type Op, type Position } from '../core/engine';
@@ -15,7 +16,7 @@ import { accounts, covered, FINECO, isFineco, latest, order, portfolioAll, withF
 export interface ImportInfo extends ImportRec { period: Period; read: number; cards: number; plastic: number; owner: string | null; problems: number; failed: boolean }
 export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
-  cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>;
+  cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; said: SaidMap; maybe: Item[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>;
   worth: Point[]; bank: Point[]; cc: Point[]; finecoSeries: FinPoint[]; current: Snapshot[]; holdings: { rows: Row[]; total: number; other: number }; meta: Instrument[]; ops: Op[]; positions: Map<string, Position>; comps: Map<string, Composition>; goals: Goal[]; settings: Map<string, unknown>;
   finImports: FinImport[]; moves: FinMove[]; cards: Card[]; topups: TopUps; readings: Reading[]; seenCards: Map<string, number>; readLive: Set<string>;
   covers: (a: string, b: string) => boolean; backupAt: string | null;
@@ -59,7 +60,7 @@ export async function load(db: ProvaDB): Promise<Data> {
   const asOf = [...periods.map((p) => p.to), ...live.filter((x) => x.l.bank === 'intesa' && !onCard({ account: x.l.account } as Movement)).map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; for (const c of cards) names.set(c.id, c.name);
   const finOfficial = mergeMoves(finFiles); const finRead = settle(readings.filter((l) => l.bank === 'fineco'), finOfficial, finImports.map((i) => ({ from: i.from, to: i.to, at: i.importedAt }))).live.map(({ l, r }) => asFinMove(l, r, finOfficial));
   const items = asOf ? adopt(first, new Set(recurring(first, asOf).filter((r) => r.fixed && r.cadence === 'mensile').flatMap((r) => r.keys)), cats) : first;
-  const rec = asOf ? recurring(items, asOf) : [];
+  const said = (conf.get('abbonamenti') as SaidMap | undefined) ?? {}; const rec = asOf ? withSubs(recurring(items, asOf), items, said, asOf) : [];
   const months = monthsOf(items);
   // L'andamento parte dai file della banca: una lettura dallo schermo aggiunge giorni in fondo, ma un suo buco non deve cancellare la storia.
   const solid = main.map((i) => i.period).some((p) => p.from && p.to) ? main.map((i) => i.period) : periods;
@@ -67,7 +68,7 @@ export async function load(db: ProvaDB): Promise<Data> {
   const finecoSeries = finecoTogether(finIds.map((id) => finecoHistory(statements, snaps, id))); const current = latest(snaps); const forWorth = finecoSeries.map((p) => ({ d: p.d, v: p.v - (withPension ? 0 : p.pension) }));
   return {
     backupAt, finImports, moves: [...finOfficial, ...finRead].sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key)), cards, readings, topups: top, seenCards: seen, readLive: new Set([...live.map(({ l, r }) => rowKey(l, r)), ...finRead.map((m) => m.key)]), imports: info, outcome, decisions, snapshots: snaps, statements, lines, folio: portfolioAll(current), fineco, each, names, finIds, withPension, current, total, rows: raw.length + snapshots.reduce((a, s) => a + s.holdings.length, 0),
-    cats, rules, items, months, full: fullMonths(months, covers), asOf, rec, alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items),
+    cats, rules, items, months, full: fullMonths(months, covers), asOf, rec, said, maybe: asOf ? maybeSubs(rec, items, said, asOf) : [], alerts: asOf ? alerts(items, rec, asOf) : [], refunds: refunds(items),
     worth: finecoSeries.length ? combine([...hist, forWorth]) : combine(hist), bank: combine(hist), cc: combine(lines.filter((l) => l.id.startsWith('Conto ') && !isFineco(l.id)).map((l) => accountHistory(l, outcome, solid))), finecoSeries, holdings: rowsOf(current, meta), meta, ops, positions: positions(ops), comps: new Map(comps.map((c) => [c.holding, c])), goals, settings: new Map(settings.map((s) => [s.key, s.value])), covers,
   };
 }

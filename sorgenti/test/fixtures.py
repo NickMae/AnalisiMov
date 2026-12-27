@@ -155,4 +155,4 @@ def carta(name, head, rows):
         for i,v in enumerate([d.datetime(2026,11,g),op,op+' Finta',str(uuid.UUID(int=1000+k)),bk,cat,'EUR',amt]): ws.cell(21+k,i+1,v)
         ws.cell(21+k,1).number_format='mm-dd-yy'
     wb.save(f'{out}/{name}.xlsx')
-carta('superfinta','Carta SuperFinta 4321 / 99998888',[(18,'Www.amazon.it','NO','Addebiti vari',-11.0),(16,'Ricarica','SI','Rimborsi spese e storni',70.0),(9,'Amazon* Ab1cd2ef3','SI','Tempo libero varie',-12.0),(5,'Paypal *netflix','SI','TV, Internet, telefono',-7.5)])
+carta('superfinta','Carta SuperFinta 4321 / 99998888',[(18,'Www.amazon.it','NO','Addebiti vari',-11.0),(16,'Ricarica','SI','Rimborsi spese e storni',70.0),(9,'Amazon* Ab1cd2ef3','SI','Tempo libero varie',-12.0),(5,'Paypal *netflix','SI','TV, Internet, telefono',-7.5),(3,'Paypal *itunesappst Ap','SI','Altre uscite',-0.99)])

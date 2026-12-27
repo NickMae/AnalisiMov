@@ -29,7 +29,7 @@ export type Cadence = 'settimanale' | 'mensile' | 'bimestrale' | 'trimestrale' |
 const CAD: { name: Cadence; lo: number; hi: number; months: number; min: number }[] = [
   { name: 'settimanale', lo: 6, hi: 8, months: 0, min: 5 }, { name: 'mensile', lo: 25, hi: 36, months: 1, min: 3 }, { name: 'bimestrale', lo: 54, hi: 68, months: 2, min: 3 },
   { name: 'trimestrale', lo: 83, hi: 99, months: 3, min: 3 }, { name: 'semestrale', lo: 172, hi: 192, months: 6, min: 2 }, { name: 'annuale', lo: 353, hi: 378, months: 12, min: 2 }];
-export interface Recurring { id: string; shop: string; label: string; cat: string; cadence: Cadence; cents: number; monthly: number; last: string; next: string; n: number; fixed: boolean; active: boolean; before: number | null; keys: string[] }
+export interface Recurring { id: string; shop: string; label: string; cat: string; cadence: Cadence; cents: number; monthly: number; last: string; next: string; n: number; fixed: boolean; active: boolean; before: number | null; keys: string[]; /** Non ancora dimostrata da pagamenti ripetuti: dedotta dal nome o detta dall'utente. */ guess?: 'nome' | 'te' }
 export function recurring(items: Item[], asOf: string): Recurring[] {
   const by = new Map<string, Item[]>();
   for (const i of items) if (!i.inner && i.kind !== 'commissione' && !i.refundOf) { const k = (i.cents < 0 ? '-' : '+') + i.shop; by.set(k, [...(by.get(k) ?? []), i]); }
