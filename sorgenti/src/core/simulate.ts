@@ -38,8 +38,8 @@ export function typical(rows: MonthView[]): Typical | null {
   const i = rows.filter((r) => !r.oddIn), o = rows.filter((r) => !r.oddOut); if (!i.length || !o.length) return null;
   const vin = mean(i.map((r) => r.in)), vout = mean(o.map((r) => r.out)); const variance = (l: number[], m: number) => (l.length > 1 ? sum(l.map((x) => (x - m) ** 2)) / (l.length - 1) : (0.2 * m) ** 2);
   const s = Math.sqrt(variance(i.map((r) => r.in), vin) + variance(o.map((r) => r.out), vout));
-  // Con pochi mesi un solo valore strano gonfierebbe l'incertezza: la variabilita' resta tra il 5% e il 25% delle uscite.
-  return { in: vin, out: vout, net: vin - vout, sigma: Math.min(Math.max(s, 0.05 * vout), 0.25 * vout), n: Math.min(i.length, o.length), nIn: i.length, nOut: o.length, plain: mean(rows.map((r) => r.in - r.out)) };
+  // Mai sotto il 5% delle uscite. Nessun tetto: tagliare la variabilita' osservata farebbe sembrare sicura una stima che non lo e'.
+  return { in: vin, out: vout, net: vin - vout, sigma: Math.max(s, 0.05 * vout), n: Math.min(i.length, o.length), nIn: i.length, nOut: o.length, plain: mean(rows.map((r) => r.in - r.out)) };
 }
 /** Uscite regolari dal conto Fineco che non passano dai movimenti Intesa: fondo pensione e costi. */
 export function finecoRegular(moves: FinMove[], imports: { from: string | null; to: string | null; account?: string }[]): { pension: number; costs: number } {
@@ -61,8 +61,13 @@ export function suspects(items: Item[], months: string[], out: number): { shop: 
 }
 /** Mesi interi tra due date, arrotondati al giorno uguale o precedente. */
 export const monthsBetween = (a: string, b: string) => { let k = 0; while (k < 720 && sameDay(a, k + 1) <= b) k++; return k; };
+/** 90o percentile della t di Student per 1, 2, 3... gradi di liberta': lascia fuori due casi su dieci anche quando la variabilita' e' stimata su pochi mesi. */
+const T90 = [3.078, 1.886, 1.638, 1.533, 1.476, 1.44, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356, 1.35, 1.345, 1.341, 1.337, 1.333, 1.33, 1.328, 1.325, 1.323, 1.321, 1.319];
+export const quantile = (n: number) => (n < 2 ? 1.2816 : T90[Math.min(T90.length, Math.floor(n) - 1) - 1]);
+/** Con 3 mesi l'intervallo va allargato del 47% rispetto alla normale, con 4 del 28%: sotto 4 la forbice e' troppo larga per decidere qualcosa. */
+export const MIN_MONTHS = 4;
 /** Quanto puo' allontanarsi il conto dopo k mesi. L'errore sul mese tipo pesa in pieno per un anno, poi rallenta: chi spende troppo se ne accorge e cambia. */
-export const spreadAt = (k: number, sigma: number, n: number) => { const e = k <= 12 ? k : Math.sqrt(12 * k); return 1.28 * sigma * Math.sqrt(k + (e * e) / Math.max(1, n)); };
+export const spreadAt = (k: number, sigma: number, n: number) => { const e = k <= 12 ? k : Math.sqrt(12 * k); return quantile(n) * sigma * Math.sqrt(k + (e * e) / Math.max(1, n)); };
 /**
  * Un passo al mese, tre casi separati: prudente, centrale, favorevole. Un conto non va sotto zero: se i soldi non bastano prima si fermano PAC e
  * versamenti volontari, come farebbe la banca, poi le spese si coprono con gli investimenti. `short` e' cio' che non troverebbe copertura.

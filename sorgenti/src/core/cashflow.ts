@@ -2,7 +2,7 @@ import { inMonth, recurring, totals, type Recurring } from './analysis';
 import type { Category, Item } from './categories';
 import { addDays, addMonths, diffDays, median, monthEnd, sameDay, sum } from './dates';
 import { upcoming, type Pac } from './pac';
-import { reviewMonths, spreadAt, typical, type Choice, type Extra, type MonthView, type Typical } from './simulate';
+import { MIN_MONTHS, reviewMonths, spreadAt, typical, type Choice, type Extra, type MonthView, type Typical } from './simulate';
 
 export type Trust = 'insufficiente' | 'bassa' | 'media' | 'alta';
 export interface Line { date: string; label: string; cents: number; kind: 'fissa' | 'entrata' | 'pac' | 'evento' | 'pensione' }
@@ -27,7 +27,7 @@ export function season(rows: MonthView[], t: Typical, month: string): number {
   const l = rows.filter((r) => r.ym.slice(5) === month && !r.oddOut); if (new Set(l.map((r) => r.ym.slice(0, 4))).size < 2 || !t.out) return 1; const k = l.map((r) => r.out / t.out); return k.every((x) => x > 1.1) || k.every((x) => x < 0.9) ? Math.min(1.5, Math.max(0.6, sum(k) / k.length)) : 1;
 }
 export function trust(t: Typical | null, months: number, gapDays: number): { level: Trust; reasons: string[] } {
-  const reasons: string[] = []; if (!t || t.n < 3) return { level: 'insufficiente', reasons: [`Servono almeno 3 mesi completi e normali, ne ho ${t?.n ?? 0}.`] };
+  const reasons: string[] = []; if (!t || t.n < MIN_MONTHS) return { level: 'insufficiente', reasons: [`Servono almeno ${MIN_MONTHS} mesi completi e normali, ne ho ${t?.n ?? 0}. Con meno, l’intervallo sarebbe troppo largo per decidere qualcosa.`] };
   const L: Trust[] = ['bassa', 'media', 'alta']; let k = t.n >= 12 ? 2 : t.n >= 6 ? 1 : 0; if (t.n < 12) reasons.push(`Mese tipo ricavato da ${t.n} mesi: non bastano per vedere spese annuali e stagionali.`);
   if (t.sigma > 0.18 * t.out) { k--; reasons.push('Le tue spese cambiano molto da un mese all’altro.'); } if (months > t.n) { k--; reasons.push(`Guardo ${months} mesi avanti con ${t.n} mesi di storia.`); } if (gapDays > 20) { k--; reasons.push(`I movimenti sono fermi da ${gapDays} giorni.`); }
   return { level: L[Math.max(0, k)], reasons };
@@ -40,7 +40,7 @@ export function forecastCash(x: FlowIn, today = x.asOf): FlowOut {
   const rows = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}); const t = typical(rows); const kind = new Map(x.cats.map((c) => [c.id, c.group])); const live = x.rec.filter((r) => r.active && kind.get(r.cat) !== 'trasferimento');
   // Per le entrate vale l'importo tipico: se l'ultimo accredito era una tredicesima non deve ripetersi ogni mese.
   const price = new Map(x.items.map((i) => [i.key, i.cents])); const paid = live.filter((r) => r.cents < 0), got = live.filter((r) => r.cents > 0).map((r) => { const m = Math.round(median(r.keys.slice(-12).map((k) => price.get(k) ?? r.cents))) || r.cents; return { ...r, cents: m, monthly: Math.round((r.monthly * m) / r.cents) }; }); const fixed = 0 - sum(paid.map((r) => r.monthly)), sure = sum(got.map((r) => r.monthly)); const vout = x.own?.out ?? t?.out ?? 0, vin = x.own?.in ?? t?.in ?? 0; const variable = Math.max(0, vout - fixed), otherIn = Math.max(0, vin - sure);
-  const said = x.own?.in !== undefined && x.own?.out !== undefined; const auto = trust(t, x.months, Math.max(0, diffDays(x.asOf, today))); const { level, reasons } = auto.level === 'insufficiente' && said ? { level: 'bassa' as Trust, reasons: ['Uso entrate e uscite scritte da te: la storia caricata non basta per verificarle.'] } : auto; const sigma = t && t.n >= 3 ? t.sigma : 0.2 * vout, size1 = t && t.n >= 3 ? t.n : 1; const seasonal: string[] = []; const months: MonthPlan[] = []; let cash = x.cash; const first = x.asOf.slice(0, 7); const all = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}, 36);
+  const said = x.own?.in !== undefined && x.own?.out !== undefined; const auto = trust(t, x.months, Math.max(0, diffDays(x.asOf, today))); const { level, reasons } = auto.level === 'insufficiente' && said ? { level: 'bassa' as Trust, reasons: ['Uso entrate e uscite scritte da te: la storia caricata non basta per verificarle.'] } : auto; const enough = !!t && t.n >= MIN_MONTHS; const sigma = enough ? t.sigma : 0.2 * vout, size1 = enough ? t.n : 1; const seasonal: string[] = []; const months: MonthPlan[] = []; let cash = x.cash; const first = x.asOf.slice(0, 7); const all = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}, 36);
   const last = monthEnd(addMonths(first, x.months)); const due = upcoming(x.pacs, addDays(x.asOf, 1), last); const ends = x.ends ?? {}; const floor = x.floor ?? 0;
   const events = x.extras.flatMap((e) => (e.yearly ? Array.from({ length: 6 }, (_, k) => ({ ...e, date: sameDay(e.date, 12 * k) })) : [e]));
   const plan: Line[] = [...[...paid, ...got].flatMap((r) => dates(r, x.asOf, last, ends[r.id]).map((d): Line => ({ date: d, label: r.label, cents: r.cents, kind: r.cents > 0 ? 'entrata' : 'fissa' }))), ...due.map((d): Line => ({ date: d.date, label: d.pac.name, cents: -(d.cents + d.pac.fee), kind: 'pac' })), ...events.map((e): Line => ({ date: e.date, label: e.name, cents: e.cents, kind: 'evento' }))];
@@ -59,7 +59,7 @@ export function backcast(x: Pick<FlowIn, 'items' | 'cats' | 'full' | 'choice'>, 
   const odd = new Set(reviewMonths(x.items, x.cats, x.full, x.choice ?? {}).filter((r) => r.oddOut || r.oddIn).map((r) => r.ym));
   return x.full.slice(-6).flatMap((ym): Back[] => {
     const day = addDays(ym + '-01', -1); const known = x.full.filter((m) => m < ym); const a = totals(inMonth(x.items, ym), x.cats); const s = saved.filter((k) => k.at < ym + '-01').at(-1)?.months.find((m) => m.ym === ym);
-    if (s) return [{ ym, expected: s.net, actual: a.in - a.out, odd: odd.has(ym), saved: true }]; if (known.length < 3) return []; const past = x.items.filter((i) => i.date <= day); const o = forecastCash({ ...x, items: past, full: known, rec: recurring(past, day), asOf: day, cash: 1e11, pacs: [], extras: [], months: 1 }); const m = o.months.find((k) => k.ym === ym);
+    if (s) return [{ ym, expected: s.net, actual: a.in - a.out, odd: odd.has(ym), saved: true }]; if (known.length < MIN_MONTHS) return []; const past = x.items.filter((i) => i.date <= day); const o = forecastCash({ ...x, items: past, full: known, rec: recurring(past, day), asOf: day, cash: 1e11, pacs: [], extras: [], months: 1 }); const m = o.months.find((k) => k.ym === ym);
     return m && o.trust !== 'insufficiente' ? [{ ym, expected: m.saving, actual: a.in - a.out, odd: odd.has(ym), saved: false }] : [];
   });
 }
@@ -75,7 +75,7 @@ export function bonuses(items: Item[], rec: Recurring[]): { label: string; date:
 export interface Spendable { ym: string; budget: number; spent: number; left: number; perDay: number; days: number; fixed: number; invested: number; in: number }
 /** Quanto resta per le spese variabili del mese: entrate normali, meno impegni e investimenti, meno quanto gia' speso. Null se i dati sono vecchi. */
 export function spendable(x: FlowIn, today: string): Spendable | null {
-  if (x.asOf.slice(0, 7) !== today.slice(0, 7)) return null; const rows = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}); const t = typical(rows); if (!t || t.n < 3) return null; const ym = today.slice(0, 7), end = monthEnd(ym); const kind = new Map(x.cats.map((c) => [c.id, c.group])); const live = x.rec.filter((r) => r.active && r.cents < 0 && kind.get(r.cat) !== 'trasferimento'); const keys = new Set(live.flatMap((r) => r.keys)); const now = inMonth(x.items, ym);
+  if (x.asOf.slice(0, 7) !== today.slice(0, 7)) return null; const rows = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}); const t = typical(rows); if (!t || t.n < MIN_MONTHS) return null; const ym = today.slice(0, 7), end = monthEnd(ym); const kind = new Map(x.cats.map((c) => [c.id, c.group])); const live = x.rec.filter((r) => r.active && r.cents < 0 && kind.get(r.cat) !== 'trasferimento'); const keys = new Set(live.flatMap((r) => r.keys)); const now = inMonth(x.items, ym);
   const mine = now.filter((i) => keys.has(i.key)); const fixed = -sum(mine.map((i) => i.cents)) - sum(live.flatMap((r) => dates(r, x.asOf, end, x.ends?.[r.id]).map(() => r.cents))); const invested = sum(upcoming(x.pacs, ym + '-01', end).map((d) => d.cents + d.pac.fee)) + (x.toPension ?? 0); const spent = totals(now.filter((i) => !keys.has(i.key)), x.cats).out;
   const planned = -sum(x.extras.filter((e) => e.cents < 0 && e.date > x.asOf && e.date <= end).map((e) => e.cents)); const budget = Math.round(t.in - fixed - invested - planned); const left = Math.round(budget - spent); const days = diffDays(today, end) + 1; return { ym, budget, spent, left, perDay: Math.floor(left / days), days, fixed: fixed + planned, invested, in: Math.round(t.in) };
 }
