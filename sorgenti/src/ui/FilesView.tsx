@@ -8,7 +8,9 @@ import { sha256 } from '../core/hash';
 import { parseIntesa, type Parsed } from '../core/intesa';
 import { day, euro, parseCents, today } from '../core/money';
 import { readImages } from '../core/ocr';
-import { archive, moveSnapshot, removeImport, removeSnapshot, saveSnapshot } from '../core/store';
+import { readFrames, safe, type Group } from '../core/recording';
+import { frames } from '../core/video';
+import { archive, moveSnapshot, removeImport, removeSnapshot, saveFund, saveSnapshot } from '../core/store';
 import { isFund } from '../core/wealth';
 import { guessHeader, structureReport } from '../core/structure';
 import { readWorkbook, type Workbook } from '../core/xlsx';
@@ -28,10 +30,27 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
   const [acc, setAcc] = useState(account && brokers.includes(account) ? account : brokers[0]);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
-  const [report, setReport] = useState('');
+  const [report, setReport] = useState(''); const [part, setPart] = useState<number | null>(null); const [wait, setWait] = useState<{ g: Group; acc: string; sha: string }[]>([]);
   const [fin, setFin] = useState<Fin | null>(null); const [queue, setQueue] = useState<Fin[]>([]);
   const Status = () => (msg ? <p role="status" className={msg.bad ? 'msg bad' : 'msg'}>{msg.text}</p> : null);
   const reset = () => { setExcel(null); setShot(null); setFin(null); setQueue([]); setReport(''); };
+  const review = (l: typeof wait) => { const x = l[0]; setWait(l.slice(1)); if (!x) { setShot(null); return; } setAcc(x.acc); setDate(today()); setShot({ rows: x.g.rows.map((r) => ({ ...r, edited: false })), repeated: 0, clash: false, total: x.g.total ?? NONE, images: [x.sha] }); };
+  const holdingsOf = (rows: (Draft & { edited?: boolean })[]): Holding[] => rows.map((r) => ({ name: r.name.trim(), qty: r.qty, gainCents: parseCents(r.gain)!, pct: r.pct, edited: !!r.edited, ...(r.pmc ? { pmc: r.pmc } : {}), ...(r.cost ? { costCents: parseCents(r.cost)! } : {}), ...(r.value ? { valueCents: parseCents(r.value)! } : {}), ...(r.type ? { type: r.type.trim() } : {}) }));
+  /** Registrazione dello schermo: i titoli senza dubbi si salvano da soli, gli altri aprono il controllo. */
+  const readVideo = async (file: File, good: string[], bad: string[]): Promise<typeof wait> => {
+    setBusy('Guardo la registrazione…'); setPart(0); const v = await frames(file, (n) => setPart(n * 0.4)); if (v.dark) { bad.push('La registrazione è nera: l’app della banca nasconde lo schermo mentre registri. Usa gli screenshot.'); return []; }
+    setBusy(`Leggo ${v.shots.length} ${v.shots.length === 1 ? 'schermata' : 'schermate'}…`); const texts = await readImages(v.shots, (n) => setPart(0.4 + (0.6 * n) / v.shots.length)); const r = readFrames(texts); const sha = await sha256(new Uint8Array(await file.slice(0, 4e6).arrayBuffer())); const ask: typeof wait = [];
+    for (const g of r.groups) { const own = g.number && data.finImports.find((i) => i.number?.replace(/^0+/, '') === g.number); const byName = brokers.filter((id) => { const h = data.current.find((s) => (s.account ?? brokers[0]) === id)?.holdings ?? []; return h.length && g.rows.filter((x) => h.some((y) => y.name === x.name.trim())).length > g.rows.length / 2; }); const id = own ? own.account ?? brokers[0] : brokers.length === 1 ? brokers[0] : byName.length === 1 ? byName[0] : null;
+      const before = id ? data.current.find((s) => (s.account ?? brokers[0]) === id)?.holdings.map((h) => h.name) ?? null : null;
+      if (id && safe(g, before)) { await saveSnapshot(db, today(), [sha], holdingsOf(g.rows), { valueCents: parseCents(g.total!.value)!, gainCents: parseCents(g.total!.gain)! }, id === brokers[0] ? undefined : id); good.push(`${data.names.get(id)}, ${g.rows.length} titoli per ${g.total!.value} €`); } else if (g.rows.length || g.total) ask.push({ g, acc: id ?? brokers[0], sha }); }
+    if (r.fund) { const funds = data.finIds.filter(isFund); const d = r.fund.date && r.fund.date <= today() ? r.fund.date : today(); const name = funds.length === 1 ? data.current.find((s) => s.account === funds[0])?.holdings[0]?.name ?? data.names.get(funds[0])! : ''; if (funds.length === 1 && r.fund.checked) { await saveFund(db, funds[0], name, { value: r.fund.value, gain: r.fund.gain, qty: r.fund.qty, date: d }); good.push(`${name}, ${euro(r.fund.value)}`); } else bad.push(funds.length ? 'Ho visto il fondo Intesa, ma i numeri non tornano: aggiornalo da Titoli, PAC.' : 'Ho visto un fondo Intesa che non hai ancora aggiunto: fallo da Titoli, PAC.'); }
+    if (!r.groups.length && !r.fund) bad.push('Non ho riconosciuto schermate. In Fineco apri Portafoglio, Sintesi e scorri piano fino in fondo.'); if (v.cut) bad.push('La registrazione è lunga: ho letto solo la prima parte.'); return ask;
+  };
+  const pickVideo = async (input: HTMLInputElement) => {
+    const file = input.files?.[0]; input.value = ''; if (!file) return; reset(); setMsg(null); const good: string[] = [], bad: string[] = [];
+    try { const ask = await readVideo(file, good, bad); await refresh(); setMsg({ bad: !good.length && !ask.length, text: `${good.length ? `Aggiornato: ${good.join('; ')}.` : ''}${ask.length ? ' Controlla i valori letti e conferma.' : ''}${bad.length ? ` ${bad.join(' ')}` : ''}`.trim() }); review(ask); } catch { setMsg({ bad: true, text: 'Non riesco ad aprire questo video. Usa la registrazione così com’è nelle Foto, senza modificarla.' }); }
+    setBusy(''); setPart(null); scrollTo(0, 0);
+  };
 
   const pickExcel = async (input: HTMLInputElement) => {
     const file = input.files?.[0]; input.value = '';
@@ -59,7 +78,7 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
   const next = () => { setFin(queue[0] ?? null); setQueue(queue.slice(1)); };
   /** Un solo pulsante: riconosce ogni file dal contenuto e salva subito quelli senza dubbi. */
   const pickAll = async (input: HTMLInputElement) => {
-    const files = [...(input.files ?? [])]; input.value = ''; if (!files.length) return; reset(); setMsg(null); setBusy('Lettura dei file…');
+    const picked = [...(input.files ?? [])]; input.value = ''; if (!picked.length) return; const films = picked.filter((f) => f.type.startsWith('video/')), files = picked.filter((f) => !films.includes(f)); reset(); setMsg(null); setBusy('Lettura dei file…'); let ask2: typeof wait = [];
     const good: string[] = [], bad: string[] = []; const ask: Fin[] = []; const img = files.filter((f) => f.type.startsWith('image/')); let last = '';
     for (const f of files.filter((x) => !img.includes(x))) try {
       const bytes = new Uint8Array(await f.arrayBuffer()); const wb = readWorkbook(bytes); const raw = wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, ...r })));
@@ -71,7 +90,8 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
       // Il numero del dossier in alto coincide con quello del conto nei movimenti, zeri iniziali a parte.
       const n = texts.map((t) => /Dossier\D{0,3}0*(\d{4,})/i.exec(t)?.[1]).find(Boolean); const own = n && data.finImports.find((i) => i.number?.replace(/^0+/, '') === n); setAcc(own ? own.account ?? brokers[0] : brokers[0]);
       if (r.rows.length) { setDate(today()); setShot({ rows: r.rows.map((x) => ({ ...x, edited: false })), repeated: r.repeated, clash: r.clash, total: r.total ?? NONE, images }); last = ' Controlla i titoli letti.'; } else bad.push('Nessun titolo riconosciuto nelle immagini.'); } catch { bad.push('Lettura delle immagini non riuscita.'); }
-    setBusy(''); if (good.length || bad.length) setMsg({ bad: !good.length, text: `${good.length ? `Aggiornato: ${good.join('; ')}.` : ''}${bad.length ? ` ${bad.join(' ')}` : ''}${last}`.trim() }); scrollTo(0, 0);
+    for (const f of films) try { ask2 = [...ask2, ...(await readVideo(f, good, bad))]; } catch { bad.push('Una registrazione non si apre.'); } if (films.length) await refresh(); if (ask2.length && !img.length) { review(ask2); last = ' Controlla i valori letti.'; } else setWait(ask2);
+    setBusy(''); setPart(null); if (good.length || bad.length || last) setMsg({ bad: !good.length && !last, text: `${good.length ? `Aggiornato: ${good.join('; ')}.` : ''}${bad.length ? ` ${bad.join(' ')}` : ''}${last}`.trim() }); scrollTo(0, 0);
   };
   const saveMoves = async () => { if (!fin) return; try { await archive(db, 'fineco-conto', fin.name, fin.bytes, fin.wb, fin.id); await refresh(); setMsg({ bad: false, text: `${fin.parsed.moves.length} movimenti Fineco aggiunti allo storico. Saldi e spese non cambiano.` }); next(); scrollTo(0, 0); } catch (e) { setMsg({ bad: true, text: message(e) }); } };
   const saveExcel = async () => {
@@ -96,9 +116,9 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
   const saveShot = async () => {
     if (!shot || shot.rows.some((r) => r.doubts.length) || (shot.total.value && !totalUsable(shot.total)) || (!shot.rows.length && !shot.total.value)) return;
     if (!date || date > today()) { setMsg({ bad: true, text: 'La data non può essere futura.' }); return; }
-    const holdings: Holding[] = shot.rows.map((r) => ({ name: r.name.trim(), qty: r.qty, gainCents: parseCents(r.gain)!, pct: r.pct, edited: r.edited, ...(r.pmc ? { pmc: r.pmc } : {}), ...(r.cost ? { costCents: parseCents(r.cost)! } : {}), ...(r.value ? { valueCents: parseCents(r.value)! } : {}), ...(r.type ? { type: r.type.trim() } : {}) }));
+    const holdings = holdingsOf(shot.rows);
     const total = shot.total.value ? { valueCents: parseCents(shot.total.value)!, gainCents: parseCents(shot.total.gain)! } : undefined;
-    try { await saveSnapshot(db, date, shot.images, holdings, total, acc === brokers[0] ? undefined : acc); await refresh(); setMsg({ bad: false, text: `${holdings.length ? `${holdings.length} titoli salvati` : 'Totale dei titoli salvato'}${brokers.length > 1 ? ` in ${data.names.get(acc)}` : ''}.` }); reset(); } catch (e) { setMsg({ bad: true, text: message(e) }); }
+    try { await saveSnapshot(db, date, shot.images, holdings, total, acc === brokers[0] ? undefined : acc); await refresh(); setMsg({ bad: false, text: `${holdings.length ? `${holdings.length} titoli salvati` : 'Totale dei titoli salvato'}${brokers.length > 1 ? ` in ${data.names.get(acc)}` : ''}.` }); reset(); review(wait); scrollTo(0, 0); } catch (e) { setMsg({ bad: true, text: message(e) }); }
   };
 
   if (fin) {
@@ -156,15 +176,16 @@ export function FilesView({ db, data, refresh, account }: { db: ProvaDB; data: D
           <button className="plain" onClick={() => setShot({ ...shot, rows: shot.rows.filter((_, n) => n !== i) })}>Togli</button></section>)}
         <button className="second" onClick={() => setShot({ ...shot, rows: [...shot.rows, blank()] })}>Aggiungi un titolo</button>
         <button disabled={!!bad || wrong || (!shot.rows.length && gap === null)} onClick={saveShot}>{bad ? `${bad} titoli da sistemare` : shot.rows.length ? `Conferma ${shot.rows.length} titoli` : 'Conferma solo il totale'}</button>
-        <button className="plain" onClick={() => { reset(); setMsg(null); }}>Annulla</button>
+        <button className="plain" onClick={() => { reset(); setMsg(null); review(wait); }}>Annulla</button>
       </>
     );
   }
   return (
     <>
       <h1>Importa</h1><p className="lead">Tutto viene letto sul telefono.</p><Status />
-      {busy && <p className="msg" role="status">{busy}</p>}
-      <section className="card tip"><h2>Aggiorna tutto</h2><p>Scegli insieme gli Excel di Intesa e Fineco, oppure gli screenshot dei titoli di un conto. Li riconosco da solo e segnalo i dubbi.</p><label className={'file' + (busy ? ' off' : '')}>Scegli i file<input id="tutto" type="file" multiple disabled={!!busy} onChange={(e) => pickAll(e.currentTarget)} /></label></section>
+      {busy && <div className="msg" role="status"><p>{busy}</p>{part !== null && <progress max={1} value={part} aria-label="Avanzamento" />}</div>}
+      <section className="card tip" id="registra"><h2>Aggiorna con una registrazione</h2><ol className="steps"><li>Apri il Centro di Controllo e tocca Registrazione schermo</li><li>In Fineco apri Portafoglio, Sintesi e scorri piano fino in fondo. Se hai più conti, passa anche dagli altri</li><li>Ferma la registrazione, torna qui e scegli il video</li></ol><label className={'file main' + (busy ? ' off' : '')}>Scegli la registrazione<input id="video" type="file" accept="video/*" disabled={!!busy} onChange={(e) => pickVideo(e.currentTarget)} /></label><p className="note">Leggo il video su questo iPhone e non lo conservo: dopo puoi eliminarlo dalle Foto. Riconosco il portafoglio Fineco e il «Dettaglio fondo» di Intesa.</p></section>
+      <section className="card"><h2>Aggiorna con i file</h2><p>Scegli insieme gli Excel di Intesa e Fineco, gli screenshot dei titoli di un conto o le registrazioni. Li riconosco da solo e segnalo i dubbi.</p><label className={'file' + (busy ? ' off' : '')}>Scegli i file<input id="tutto" type="file" multiple disabled={!!busy} onChange={(e) => pickAll(e.currentTarget)} /></label></section>
       <section className="card"><h2>Movimenti Intesa</h2><p>Il file Excel "Lista Operazioni" del conto. Comprende già i pagamenti da Wallet, di ogni telefono. I movimenti delle carte ricaricabili vengono esclusi: conta la ricarica.</p>
         {data.imports.map((i) => <div className="row" key={i.id}><span>{i.period.from ? `${day(i.period.from)} – ${day(i.period.to!)}` : 'Periodo non indicato'}<small>{i.failed ? 'Formato non riconosciuto' : `${i.read} movimenti`}{i.cards ? `, ${i.cards} di carte ricaricabili esclusi` : ''}{i.problems ? `, ${i.problems} righe da controllare` : ''}. Importato il {fmt(i.importedAt)}</small></span><button className="plain" onClick={async () => { if (confirm('Eliminare questo file e i suoi movimenti?')) { await removeImport(db, i.id); await refresh(); } }}>Elimina</button></div>)}
         <label className="file">Scegli il file Excel<input id="intesa" type="file" onChange={(e) => pickExcel(e.currentTarget)} /></label></section>

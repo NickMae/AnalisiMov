@@ -48,15 +48,15 @@ export function App() {
   const market = useMarket(installed ? data : null);
   if (!installed) return <Install />;
   const go = (t: string) => { setTab(t); scrollTo(0, 0); };
-  const v = data && { db, data, refresh }; const root = tab in TABS ? tab : 'altro';
+  const v = data && { db, data, refresh }; const root = tab in TABS ? tab : tab === 'proposte' ? 'consigli' : 'altro';
   return (
     <div className={data?.settings.get('privacy') ? 'priv' : ''}>
       <main>
         {waiting && <section className="card warn"><h2>Nuova versione pronta</h2><p>Prima crea un backup. I dati restano nel database, ma è la tua rete di sicurezza.</p><button onClick={() => waiting.postMessage('ATTIVA')}>Aggiorna ora</button></section>}
         {error && <section className="card bad" role="alert"><h2>Archivio non disponibile</h2><p>Il database non si apre. Non cancellare l'app: chiudila e riaprila.</p></section>}
         {!data && !error && <p className="lead" role="status">Controllo dei dati in corso…</p>}
-        {!(tab in TABS) && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
-        {v && tab === 'home' && <Home {...v} go={go} m={market} />}{v && tab === 'consigli' && <Advice {...v} go={go} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} feed={market.feed} series={market.series} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
+        {root === 'altro' && tab !== 'altro' && <button className="back plain" onClick={() => go('altro')}>‹ Altro</button>}
+        {v && tab === 'home' && <Home {...v} go={go} m={market} />}{v && (tab === 'consigli' || tab === 'proposte') && <Advice key={tab} {...v} go={go} m={market} first={tab === 'proposte' ? 'proposte' : undefined} />}{v && tab === 'spese' && <Spend {...v} />}{v && tab === 'investi' && <Invest {...v} go={go} feed={market.feed} series={market.series} />}{v && tab === 'analisi' && <Analysis {...v} />}{v && tab === 'altro' && <More {...v} go={go} />}
         {v && tab === 'mercato' && <Market {...v} m={market} go={go} />}{v && tab === 'simula' && <Simulator {...v} go={go} />}{v && tab === 'storico' && <FinHistory {...v} go={go} />}{v && tab === 'importa' && <FilesView {...v} account={acc} />}{v && tab === 'conti' && <Accounts {...v} titles={(id) => { setAcc(id); setTab('importa'); requestAnimationFrame(() => document.querySelector(`[data-fin="${id}"]`)?.scrollIntoView({ block: 'center' })); }} />}{v && tab === 'categorie' && <Categories {...v} />}{v && tab === 'regole' && <Rules {...v} />}
         {data && tab === 'backup' && <BackupView db={db} rows={data.rows} hasData={data.rows + data.statements.length + data.ops.length > 0} refresh={refresh} />}
         {tab === 'prove' && <TestView db={db} list={list} refresh={refresh} />}

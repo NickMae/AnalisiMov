@@ -27,7 +27,7 @@ export function parseFineco(text: string): { total: Total | null; rows: Draft[] 
     if (QTY.test(l)) {
       const m = LINE.exec(l);
       const prev = lines[i - 1] ?? '';
-      const named = prev.length >= 3 && !QTY.test(prev) && !/^(sintesi|dossier|valorizzazione|tipo|p\.?\s?mercato|val\.)/i.test(prev) && /[a-z]{2}/i.test(prev);
+      const named = prev.length >= 3 && !QTY.test(prev) && !/^(sintesi|portafoglio|dossier|valorizzazione|tipo|p\.?\s?mercato|val\.)/i.test(prev) && /[a-z]{2}/i.test(prev);
       cur = { ...emptyDraft(), name: named ? prev.replace(/\s*\*$/, '') : '' };
       if (m) {
         const [q, g, p] = [clean(m[1]), clean(m[2]), clean(m[3])];

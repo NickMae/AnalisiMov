@@ -7,7 +7,8 @@ import { isFund, JAR } from '../core/wealth';
 import { pacsOf } from './Pacs';
 import { cashOf, Floor, floorOf, plannedOf } from './Forecast';
 import { scen } from '../core/whatif';
-import { Proposals } from './Proposals';
+import { Verdicts } from './Verdicts';
+import type { Mkt } from './Market';
 import { CanI, Cover } from './Cover';
 import { Amt, Empty, Seg, Sheet, type View } from './kit';
 import type { Data } from './useData';
@@ -25,10 +26,10 @@ const AREA = { subito: 'Da vedere subito', risparmio: 'Dove puoi risparmiare', s
 export function TipCard({ t, done }: { t: Tip; done?: () => void }) {
   return <section className="card tip" data-tip={t.id}><div className="tiphead"><h2 className="amt-line">{t.title}</h2>{(t.year > 0 || t.once) && <span className="gain">{t.sure ? '' : '≈ '}<Amt c={t.once ?? t.year} /><small>{t.once ? 'una volta' : "all'anno"}</small></span>}</div><p className="amt-line">{t.why}</p><p className="todo-line amt-line"><strong>Cosa fare.</strong> {t.todo}</p>{done && <button className="plain" onClick={done}>Fatto, o non mi interessa</button>}</section>;
 }
-export function Advice(v: View & { go: (t: string) => void }) {
-  const [tab, setTab] = useState<'consigli' | 'proposte' | 'copertura' | 'piano'>('consigli'); const x = adviceInput(v.data);
+export function Advice(v: View & { go: (t: string) => void; m: Mkt; first?: 'proposte' }) {
+  const [tab, setTab] = useState<'consigli' | 'proposte' | 'copertura' | 'piano'>(v.first ?? 'consigli'); const x = adviceInput(v.data);
   if (!x) return <><h1>Consigli</h1><Empty title="Servono i tuoi dati"><p>Importa i movimenti Intesa e i titoli Fineco: i consigli nascono da lì.</p></Empty></>;
-  return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', proposte: 'Proposte', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'proposte' ? <Proposals {...v} x={x} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
+  return <><h1>Consigli</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ consigli: 'Risparmia', proposte: 'Titoli', copertura: 'Copertura', piano: 'Posso?' }} />{tab === 'consigli' ? <Tips {...v} x={x} /> : tab === 'proposte' ? <Verdicts {...v} /> : tab === 'copertura' ? <Cover {...v} x={x} /> : <CanI {...v} x={x} />}</>;
 }
 function Tips({ db, data, refresh, x, go }: View & { x: Input; go: (t: string) => void }) {
   const list = activeTips(data); const [set, setSet] = useState(false); const [floor, setFloor] = useState(false); const [again, setAgain] = useState(false); const [msg, setMsg] = useState('');
@@ -54,7 +55,7 @@ function Pension() {
   return <section className="card warn" data-tip="pensione"><h2>Fondo pensione: {left === 0 ? 'ultimo giorno' : left === 1 ? 'manca 1 giorno' : `mancano ${left} giorni`}</h2><p>Quello che versi entro il {day(y + '-12-31')} riduce il reddito tassato del {y}, fino a 5.300 € compresi i contributi del datore di lavoro.</p>{!open ? <button className="second" onClick={() => setOpen(true)}>Calcola quanto mi rende</button> : <><label className="field">Già versato nel {y}, tuo più datore, senza TFR €<input id="pen-gia" value={paid} placeholder="0" onChange={(e) => setPaid(e.target.value)} /></label><label className="field">Quanto potresti aggiungere €<input id="pen-piu" value={add} onChange={(e) => setAdd(e.target.value)} /></label><label className="field">La tua aliquota IRPEF più alta<select id="pen-ali" value={rate} onChange={(e) => setRate(Number(e.target.value))}><option value={23}>23%, fino a 28.000 €</option><option value={33}>33%, da 28.000 a 50.000 €</option><option value={43}>43%, oltre 50.000 €</option></select></label><div className="big" id="pen-out"><Amt c={r.saving} /></div><p>di tasse in meno, stimate senza addizionali. Spazio rimasto: <Amt c={r.room} />.{r.over > 0 && <> <Amt c={r.over} /> supererebbero il tetto.</>}</p><p>I soldi restano vincolati quasi sempre fino alla pensione. Chiedi al fondo entro quando deve arrivare il bonifico e verifica con il CAF: è una stima, non un calcolo fiscale.</p></>}</section>;
 }
 function Again({ db, refresh, close, done }: View & { close: () => void; done: () => void }) {
-  const [o, setO] = useState({ visti: true, esame: true, ipotesi: true, protezioni: false, titoli: false }); const L: [keyof typeof o, string, string][] = [['visti', 'Consigli messi da parte', 'Tornano tutti visibili'], ['esame', 'Risposte sui pagamenti ricorrenti', 'Ti richiedo se servono ancora'], ['ipotesi', 'Riserva e rendimento del deposito', 'Tornano ai valori iniziali'], ['protezioni', 'Risposte sulle protezioni', 'Si azzera quella parte della copertura'], ['titoli', 'Regole sui titoli', 'Pesi, risposte e motivi in Proposte']];
+  const [o, setO] = useState({ visti: true, esame: true, ipotesi: true, protezioni: false, titoli: false }); const L: [keyof typeof o, string, string][] = [['visti', 'Consigli messi da parte', 'Tornano tutti visibili'], ['esame', 'Risposte sui pagamenti ricorrenti', 'Ti richiedo se servono ancora'], ['ipotesi', 'Riserva e rendimento del deposito', 'Tornano ai valori iniziali'], ['protezioni', 'Risposte sulle protezioni', 'Si azzera quella parte della copertura'], ['titoli', 'Regole sui titoli', 'Quanto ne volevi, risposte e motivi']];
   return <Sheet title="Da zero" close={close}><p>Scegli cosa cancellare. Movimenti, titoli, saldi, PAC e schede restano.</p>{L.map(([k, t, d]) => <label className="row pickrow" key={k}><span>{t}<small>{d}</small></span><input type="checkbox" data-reset={k} checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} /></label>)}<button disabled={!Object.values(o).some(Boolean)} onClick={async () => { await resetAdvice(db, [...(o.visti ? ['visti'] : []), ...(o.esame ? ['esame'] : []), ...(o.ipotesi ? ['riserva', 'tasso'] : []), ...(o.protezioni ? ['protezioni'] : [])], o.titoli); await refresh(); done(); close(); }}>Rigenera</button></Sheet>;
 }
 function Assume({ db, refresh, x, close }: View & { x: Input; close: () => void }) {
