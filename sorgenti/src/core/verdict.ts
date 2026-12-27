@@ -3,9 +3,10 @@ import type { Rule1 } from './propose';
 import type { Card } from './radar';
 import type { Test } from './quant';
 
-export type Word = 'vendi' | 'riduci' | 'compra' | 'decidi' | 'tieni';
+/** `prezzo`: solo un'informazione sull'andamento. Un ordine nasce soltanto da una regola scritta dall'utente. */
+export type Word = 'vendi' | 'riduci' | 'compra' | 'decidi' | 'prezzo' | 'sospeso' | 'tieni';
 /** Giudizio su un titolo in parole comuni. `from`: chi lo ha deciso, una scelta dell'utente o la regola sui prezzi. */
-export interface Verdict { word: Word; from: 'te' | 'prezzi' | 'nessuno'; head: string; why: string; todo: string; note: string[]; cents: number; qty: number }
+export interface Verdict { word: Word; from: 'te' | 'prezzi' | 'nessuno'; head: string; why: string; todo: string; note: string[]; cents: number; qty: number; tag?: 'In calo' | 'In salita' | 'Stabile' }
 const R = (n: number) => Math.round(Math.abs(n) * 100); const units = (r: Row) => Number(r.qty.replace(/\./g, '').replace(',', '.')) || 0;
 const p1 = (n: number) => n.toFixed(1).replace('.', ',').replace(',0', '') + '%'; const quote = (n: number) => (n < 1 ? 'meno di una quota' : Math.round(n) === 1 ? 'circa una quota' : `circa ${Math.round(n)} quote`);
 /** "l'8%", "l'11%", "il 12%": in italiano l'articolo cambia. */
@@ -33,11 +34,11 @@ export function verdict(r: Row, rule: Rule1, total: number, c: Card | null, stat
     if (r.w < rule.target - band) { const s = size(goal - v); return { word: 'compra', from: 'te', head: 'Ne hai meno di quanto volevi', why: now, todo: `Comprane ${quote(s.qty)}, {€}, usando i prossimi versamenti.${price?.word === 'vendi' ? ' Il prezzo però scende da mesi: se compri, fallo un po’ alla volta.' : ''}`, note, ...s }; }
     return { word: 'tieni', from: 'te', head: 'Ne hai la quantità giusta', why: now, todo: `Non fare nulla.${price && price.word !== 'tieni' ? ` Solo per informazione: ${price.head.charAt(0).toLowerCase() + price.head.slice(1)}.` : ''}`, note, ...none };
   }
-  if (price) return { ...price, from: 'prezzi', note, ...none };
+  if (price) return { ...price, word: 'prezzo', tag: c!.sig.call === 'vendi' ? 'In calo' : c!.sig.call === 'compra' ? 'In salita' : 'Stabile', todo: 'Nessuna azione: il prezzo da solo non dice se vendere o comprare. Scrivi quanto ne vuoi avere e ti dirò se ne hai troppo o troppo poco.', from: 'prezzi', note, ...none };
   const ask = 'Intanto dimmi tu quanto ne vuoi avere: ti dirò se ne hai troppo o troppo poco.';
   return { word: 'decidi', from: 'nessuno', head: 'Non posso ancora dirti nulla', why: state === 'spento' ? 'Mi mancano i prezzi: vanno attivati una volta sola, gratis.' : state === 'attesa' ? 'Sto ancora scaricando i suoi prezzi: arrivano entro qualche giorno.' : 'Non è tra i titoli di cui posso scaricare i prezzi.', todo: ask, note, ...none };
 }
-export const SORT: Word[] = ['vendi', 'riduci', 'compra', 'decidi', 'tieni'];
+export const SORT: Word[] = ['vendi', 'riduci', 'compra', 'sospeso', 'decidi', 'prezzo', 'tieni'];
 const per = (n: number) => (R(n) === 0 ? 'non avresti guadagnato né perso' : `${n > 0 ? 'avresti guadagnato' : 'avresti perso'} in media ${art(R(n))} all’anno`);
 /** Quanto valeva questa regola in passato sullo stesso titolo, con una conclusione netta. */
 export function trust(t: Test | null): { good: boolean | null; text: string } {
