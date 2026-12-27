@@ -28,11 +28,13 @@ export async function load(db: ProvaDB): Promise<Data> {
   const snaps = order(snapshots); const names = new Map([[FINECO, 'Fineco'], ...fin.map((f) => [f.id, f.name] as const)]); const finIds = [...names.keys()]; const withPension = settings.find((s) => s.key === 'pensione')?.value !== false;
   cats.sort((a, b) => a.order - b.order);
   const byImport = new Map<number, typeof raw>(); for (const r of raw) { const l = byImport.get(r.importId); if (l) l.push(r); else byImport.set(r.importId, [r]); }
-  const conf = new Map(settings.map((s) => [s.key, s.value])); const cards = (conf.get('carte') as Card[] | undefined) ?? []; const readings = (conf.get('letture') as Reading[] | undefined) ?? []; const chosen = (conf.get('ricariche') as Record<string, string> | undefined) ?? {};
+  const conf = new Map(settings.map((s) => [s.key, s.value])); const saved = (conf.get('carte') as Card[] | undefined) ?? []; const cards = saved.map((c) => ({ ...c })); const readings = (conf.get('letture') as Reading[] | undefined) ?? []; const chosen = (conf.get('ricariche') as Record<string, string> | undefined) ?? {};
   const all: Movement[] = [], plastic: Movement[] = []; const seen = new Map<string, number>(); const note = (a: string, n = 1) => seen.set(a, (seen.get(a) ?? 0) + n);
   // I movimenti Fineco seguono una strada separata: nessun calcolo sotto li riceve.
   const finFiles: { account: string; parsed: FinParsed }[] = [];
   const finImports = imports.filter((i) => i.slot === 'fineco-conto').map((i): FinImport => { try { const p = parseFinecoMoves(byImport.get(i.id) ?? [], i.date1904); finFiles.push({ account: i.account ?? FINECO, parsed: p }); return { ...i, from: p.from, to: p.to, number: p.number, read: p.moves.length, problems: p.problems.length, failed: false }; } catch { return { ...i, from: null, to: null, number: null, read: 0, problems: 0, failed: true }; } });
+  // Un Excel della sola carta dice da quando seguirla: dal suo periodo, anche se la data scritta e' piu' recente.
+  for (const i of imports.filter((x) => x.slot === 'intesa-conto')) try { const p = parseIntesa(byImport.get(i.id) ?? [], i); const names1 = [...new Set(p.movements.map((m) => m.account))]; const c = i.account ? cards.find((x) => x.id === i.account) : names1.length === 1 ? cardOf(names1[0], cards) : null; const first = p.movements.map((m) => m.date).sort()[0]; const from = p.from && p.from < first ? p.from : first; if (c && from && from < c.from) c.from = from; } catch { /* segnalato sotto */ }
   const info = imports.filter((i) => i.slot === 'intesa-conto').map((i): ImportInfo => {
     try {
       const p = parseIntesa(byImport.get(i.id) ?? [], i);

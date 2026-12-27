@@ -144,3 +144,15 @@ def solo(name, rows):
     wb.save(f'{out}/{name}.xlsx')
 solo('duecarte',[(13,'Fioraio Finto','Carta 0000/00007777',-3.0),(12,'Edicola Finta','Carta 0000/00008888',-4.0)])
 solo('comeconto',[(14,'Giocattoli Finti','Conto 9999/00001111',-5.0),(12,'Vivaio Finto','Conto 9999/00001111',-6.0)])
+
+# Excel della sola carta: la banca scrive un codice per riga e il nome della carta in alto.
+import uuid
+def carta(name, head, rows):
+    wb=openpyxl.load_workbook(out+'/intesa1.xlsx'); ws=wb.active; ws['C15']=len(rows); [setattr(c,'value',None) for r in ws['A1:H14'] for c in r]; ws['B9']='Conti e Carte:'; ws['C9']=head; ws['C17']='01/11/2026'; ws['C18']='19/11/2026'
+    for r in range(21,40):
+        for c in range(1,9): ws.cell(r,c).value=None
+    for k,(g,op,bk,cat,amt) in enumerate(rows):
+        for i,v in enumerate([d.datetime(2026,11,g),op,op+' Finta',str(uuid.UUID(int=1000+k)),bk,cat,'EUR',amt]): ws.cell(21+k,i+1,v)
+        ws.cell(21+k,1).number_format='mm-dd-yy'
+    wb.save(f'{out}/{name}.xlsx')
+carta('superfinta','Carta SuperFinta 4321 / 99998888',[(18,'Www.amazon.it','NO','Addebiti vari',-11.0),(16,'Ricarica','SI','Rimborsi spese e storni',70.0),(9,'Amazon* Ab1cd2ef3','SI','Tempo libero varie',-12.0),(5,'Paypal *netflix','SI','TV, Internet, telefono',-7.5)])

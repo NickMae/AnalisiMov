@@ -26,7 +26,7 @@ const BANK: [RegExp, string][] = [
   [/abbiglia|shopping|elettron|cura della persona/i, 'shopping'], [/bambin|famigl|istruz|scuol|figli|animal/i, 'famiglia'], [/casa|affitt|mutuo|arred|condomin/i, 'casa'], [/abbonam/i, 'abbonamenti'], [/libri|film|music|sport|tempo libero|divertim|spettacol/i, 'tempo'],
 ];
 /** Servizi riconoscibili dal nome anche quando la banca li mette tra le utenze. */
-const SUBS = /netflix|spotify|disney|prime video|amazon prime|dazn|now ?tv|\bsky\b|youtube|icloud|apple\.com|google (one|play|storage)|audible|kindle|playstation|xbox|nintendo|chatgpt|openai|anthropic|claude|dropbox|adobe|canva|patreon|palestr|fitness|gym/i;
+const SUBS = /itunes|netflix|spotify|disney|prime video|amazon prime|dazn|now ?tv|\bsky\b|youtube|icloud|apple\.com|google (one|play|storage)|audible|kindle|playstation|xbox|nintendo|chatgpt|openai|anthropic|claude|dropbox|adobe|canva|patreon|palestr|fitness|gym/i;
 /** Parole generiche e marchi noti, usati solo quando la categoria della banca non dice nulla. */
 const WORDS: [RegExp, string][] = [
   [/supermerc|ipermerc|minimarket|alimentar|panific|forno\b|fornaio|macell|salumer|ortofrut|frutta|pescher|latter|\bcoop\b|conad|carrefour|lidl|eurospin|\bmd\b|aldi|penny|despar|iper\b|\bpam\b|tigros|bennet|famila|\bnaturasi/i, 'alimentari'],
@@ -43,9 +43,10 @@ const WORDS: [RegExp, string][] = [
   [/f24|agenzia (delle )?entrate|pagopa|tribut|\bimu\b|\btari\b|bollo|multa|comune di|commission|canone conto|imposta/i, 'tasse'],
 ];
 /** Categorie della banca che non dicono di che spesa si tratta. */
-const VAGUE = /^$|altre? (uscite|spese|entrate)|varie|bonific|pagament|non categor|da categor|prelie/i;
+const VAGUE = /^$|addebiti vari|rimborsi spese|cellulare|altre? (uscite|spese|entrate)|varie|bonific|pagament|non categor|da categor|prelie/i;
 const byName = (text: string) => WORDS.find(([r]) => r.test(text))?.[1];
-const clean = (s: string) => s.replace(/^(addebito diretto|bonifico)\b.*?\b(a favore di|favore)\s+/i, '').replace(/\s+mandato\b.*$/i, '').replace(/^pagamento su pos\s+/i, '');
+/** Amazon e PayPal aggiungono un codice diverso a ogni pagamento: senza toglierlo sembrerebbero negozi sempre nuovi. */
+const clean = (s: string) => /^(www\.)?(amazon|amzn)\b\S*(\s|\*|$)/i.test(s) && /\*|^www|^amzn/i.test(s) ? 'Amazon' : s.replace(/^paypal\s*\*\s*/i, '').replace(/^(addebito diretto|bonifico)\b.*?\b(a favore di|favore)\s+/i, '').replace(/\s+mandato\b.*$/i, '').replace(/^pagamento su pos\s+/i, '');
 /** Nome leggibile: per i pagamenti in attesa il nome sta nei dettagli. */
 export const labelOf = (m: Pick<Movement, 'title' | 'details'>) => clean(/^pagamento pos$/i.test(m.title) ? m.details : m.title).trim() || m.title;
 /** Chiave dell'esercente: minuscole, senza numeri, forme societarie e punteggiatura, prime tre parole. */

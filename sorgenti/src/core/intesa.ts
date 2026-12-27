@@ -12,6 +12,9 @@ export interface Parsed { movements: Movement[]; problems: { row: number; why: s
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 const itDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s.trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 
+/** Nell'Excel di una carta la colonna "Conto o carta" contiene un codice diverso per ogni movimento: il nome vero sta in alto, in "Conti e Carte". */
+const CODE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function ownerOf(head: string | null): string { const l = [...(head ?? '').matchAll(/\bcarta\b[^,;]*?\d{4}(?:\s*\/\s*\d+)?/gi)].map((m) => norm(m[0])); return l.length === 1 ? l[0] : 'Carta non indicata'; }
 export function parseIntesa(rows: RawRow[], imp: Pick<ImportRec, 'id' | 'sha256' | 'date1904'>): Parsed {
   const sorted = [...rows].sort((a, b) => a.row - b.row);
   let header: RawRow | undefined;
@@ -24,7 +27,7 @@ export function parseIntesa(rows: RawRow[], imp: Pick<ImportRec, 'id' | 'sha256'
   if (!header) throw new Error('INTESA_COLONNE');
   const top = sorted.filter((r) => r.row < header!.row);
   const after = (label: string) => { for (const r of top) { const i = r.cells.findIndex((c) => norm(c.v).toLowerCase().startsWith(label)); if (i >= 0) return r.cells[i + 1]?.v ?? null; } return null; };
-  const n = after('i movimenti selezionati');
+  const n = after('i movimenti selezionati'); const owner = ownerOf(after('conti e carte'));
   const out: Parsed = { movements: [], problems: [], from: itDate(after('data inizio') ?? ''), to: itDate(after('data fine') ?? ''), declared: n !== null && /^\d+(\.0+)?$/.test(n) ? Number(n) : null };
   for (const r of sorted.filter((x) => x.row > header!.row)) {
     const cell = (k: Col) => r.cells.find((c) => c.c === map[k]);
@@ -44,7 +47,7 @@ export function parseIntesa(rows: RawRow[], imp: Pick<ImportRec, 'id' | 'sha256'
     const disp = /(?<!\d)(\d{16})(?!\d)/.exec(details)?.[1] ?? null;
     const pos = /(\d{2}\/\d{6})\b.*COD\.\s*(\d+\/\d+)/i.exec(details);
     const kind: Kind = /accantonamento sul salvadanaio/i.test(details) ? 'salvadanaio' : /^commission/i.test(title) ? 'commissione' : /^bonifico/i.test(title) ? 'bonifico' : 'altro';
-    out.movements.push({ key: `${imp.sha256.slice(0, 16)}:${r.row}`, importId: imp.id, row: r.row, date: date!, title, details, account: text('account'), booked: text('booked').toUpperCase() === 'SI', category: text('category'), currency: 'EUR', cents: cents!, kind, ident: pos ? `POS ${pos[1]} ${pos[2]}` : disp ? `DISP ${disp}` : null, disp });
+    out.movements.push({ key: `${imp.sha256.slice(0, 16)}:${r.row}`, importId: imp.id, row: r.row, date: date!, title, details, account: CODE.test(text('account')) ? owner : text('account'), booked: text('booked').toUpperCase() === 'SI', category: text('category'), currency: 'EUR', cents: cents!, kind, ident: pos ? `POS ${pos[1]} ${pos[2]}` : disp ? `DISP ${disp}` : null, disp });
   }
   return out;
 }

@@ -75,6 +75,8 @@ export function FilesView({ db, data, refresh, account, go }: { db: ProvaDB; dat
       if (isFinecoFile(raw)) throw new Error('FILE_FINECO');
       let parsed: Parsed | null = null;
       try { parsed = parseIntesa(wb.sheets.flatMap((s) => s.rows.map((r) => ({ importId: 0, sheet: s.name, ...r }))), { id: 0, sha256: 'anteprima', date1904: wb.date1904 }); } catch (e) { setMsg({ bad: true, text: message(e) }); }
+      // Un Excel della carta caricato dal pulsante del conto finisce comunque alla carta.
+      if (parsed && parsed.movements.length && parsed.movements.every((m) => /^carta/i.test(m.account)) && new Set(parsed.movements.map((m) => m.account)).size === 1) { const a = parsed.movements[0].account; const c = cardOf(a, data.cards); await archive(db, 'intesa-conto', file.name, bytes, wb); const t = c ? await claimed(c, parsed.movements) : `${a}, ${parsed.movements.length} movimenti: per contarli attiva la carta in Conti e saldi`; await refresh(); setMsg({ bad: false, text: `Aggiornato: ${t}.` }); scrollTo(0, 0); return; }
       setExcel({ name: file.name, bytes, wb, parsed });
     } catch (e) { setMsg({ bad: true, text: message(e) }); }
   };
@@ -96,7 +98,11 @@ export function FilesView({ db, data, refresh, account, go }: { db: ProvaDB; dat
       if (isFinecoFile(raw)) { const p = parseFinecoMoves(raw, wb.date1904); const own = data.finImports.find((i) => i.number && i.number === p.number); const id = own ? own.account ?? brokers[0] : target && brokers.includes(target) ? target : brokers[0]; if ((own || brokers.length === 1) && !p.problems.length && p.moves.length) { await archive(db, 'fineco-conto', f.name, bytes, wb, id); good.push(`Fineco, ${p.moves.length} movimenti nello storico`); } else ask.push({ id, name: f.name, bytes, wb, parsed: p }); }
       else { const p = parseIntesa(raw, { id: 0, sha256: 'anteprima', date1904: wb.date1904 }); if (!p.movements.length) throw new Error('FILE_VUOTO');
         // Excel caricato dalla sezione di una carta: se contiene un solo conto o carta che l'app non conosce ancora, e' quello.
-        if (mine) { const inside = [...new Set(p.movements.map((m) => m.account))]; const known = data.lines.map((l) => l.id); const free = inside.filter((a) => !known.includes(a) && !cardOf(a, data.cards));
+        const inside = [...new Set(p.movements.map((m) => m.account))]; const only = inside.length === 1 && /^carta/i.test(inside[0]) ? inside[0] : null; const theirs = only ? cardOf(only, data.cards) : null;
+        // Excel di una sola carta: si importa senza domande, da qualunque pulsante. Se nomina un'altra carta seguita, va a quella.
+        if (theirs) { await archive(db, 'intesa-conto', f.name, bytes, wb); good.push(await claimed(theirs, p.movements)); continue; }
+        if (only && !mine) { await archive(db, 'intesa-conto', f.name, bytes, wb); good.push(`${only}, ${p.movements.length} movimenti: per contarli attiva la carta in Conti e saldi`); continue; }
+        if (mine) { const known = data.lines.map((l) => l.id); const free = inside.filter((a) => !known.includes(a) && !cardOf(a, data.cards));
           if (inside.some((a) => cardOf(a, [mine]))) { await archive(db, 'intesa-conto', f.name, bytes, wb); good.push(await claimed(mine, p.movements.filter((m) => cardOf(m.account, [mine])))); }
           else if (inside.length === 1 && free.length === 1) { await patchCard(db, mine.id, { alias: free[0] }); await archive(db, 'intesa-conto', f.name, bytes, wb); good.push(await claimed(mine, p.movements)); }
           else { setWho({ card: mine, name: f.name, bytes, wb, parsed: p }); last = ' Dimmi di chi sono i movimenti del file.'; } continue; }
