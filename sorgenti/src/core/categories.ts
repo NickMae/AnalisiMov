@@ -51,6 +51,8 @@ export const labelOf = (m: Pick<Movement, 'title' | 'details'>) => clean(/^pagam
 /** Chiave dell'esercente: minuscole, senza numeri, forme societarie e punteggiatura, prime tre parole. */
 export const shopOf = (m: Pick<Movement, 'title' | 'details'>) => labelOf(m).toLowerCase().replace(/[^a-zà-ù ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !['srl', 'spa', 'snc', 'sas', 'di', 'the', 'via'].includes(w)).slice(0, 3).join(' ') || 'senza nome';
 
+/** Un pagamento letto dallo schermo di cui la banca non mostra ancora il negozio: non si impara nulla da lui. */
+export const nameless = (m: Pick<Movement, 'key' | 'title'>) => m.key.startsWith('l:') && /^(pagamento (tramite )?pos|movimento|prelievo)$/i.test(m.title.trim());
 export const bankCategory = (name: string) => BANK.find(([r]) => r.test(name))?.[1];
 export function classify(o: Outcome, cats: Category[], rules: Rule[], overrides: Override[]): Item[] {
   const known = new Map(cats.map((c) => [c.id, c]));
@@ -61,11 +63,11 @@ export function classify(o: Outcome, cats: Category[], rules: Rule[], overrides:
   const pick = (id?: string) => (id && known.has(id) ? id : undefined);
   // Se correggi piu' volte lo stesso esercente nello stesso modo, l'app lo impara.
   const votes = new Map<string, Map<string, number>>();
-  for (const m of o.active) { const c = over.get(m.key)?.cat; if (c) { const s = shopOf(m); const v = votes.get(s) ?? new Map<string, number>(); v.set(c, (v.get(c) ?? 0) + 1); votes.set(s, v); } }
+  for (const m of o.active) { const c = over.get(m.key)?.cat; if (c && !nameless(m)) { const s = shopOf(m); const v = votes.get(s) ?? new Map<string, number>(); v.set(c, (v.get(c) ?? 0) + 1); votes.set(s, v); } }
   const learned = (s: string) => { const v = votes.get(s); return v?.size === 1 && [...v.values()][0] >= 2 ? [...v.keys()][0] : undefined; };
   const list = o.active.map((m): Item => {
     const v = over.get(m.key);
-    const shop = shopOf(m);
+    const shop = nameless(m) ? '~' + m.key : shopOf(m);
     const to = v?.to ?? (m.kind === 'bonifico' ? (rule.get('t:' + shop) as Override['to']) : undefined);
     const own = o.own.has(m.key) || !!to;
     let cat = pick(v?.cat), by: Item['by'] = 'te';
@@ -97,6 +99,6 @@ export function adopt(items: Item[], keys: Set<string>, cats: Category[]): Item[
 /** Esercenti ancora senza categoria, dal piu' pesante. */
 export function unknown(items: Item[]) {
   const m = new Map<string, { shop: string; label: string; n: number; cents: number }>();
-  for (const i of items) if (i.by === 'nessuna' && i.cents < 0) { const x = m.get(i.shop) ?? { shop: i.shop, label: i.label, n: 0, cents: 0 }; x.n++; x.cents -= i.cents; m.set(i.shop, x); }
+  for (const i of items) if (i.by === 'nessuna' && i.cents < 0 && !i.shop.startsWith('~')) { const x = m.get(i.shop) ?? { shop: i.shop, label: i.label, n: 0, cents: 0 }; x.n++; x.cents -= i.cents; m.set(i.shop, x); }
   return [...m.values()].sort((a, b) => b.cents - a.cents);
 }

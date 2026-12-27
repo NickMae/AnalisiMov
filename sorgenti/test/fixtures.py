@@ -102,3 +102,25 @@ T='Compravendita Titoli '
 for k,(a,b,amt,t,f) in enumerate([(12,16,-880.5,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(11,17,-871.2,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(10,16,-865,T.strip(),T+'GAM BOND ACC Qta/Val.nom. 1,000000'),(10,2,700.4,T.strip(),T+'ZETA FINTA Qta/Val.nom. 50,000000'),(9,30,5.5,'Dividendo Italia','Div.su 12,000 GAM BOND ACC'),(9,21,-90,'Conferimento Fondo Pensione','FONDO FINTO Rata')]):
     r=14+k; ws.cell(r,1,d.datetime(2026,a,b)).number_format='dd/mm/yyyy'; ws.cell(r,2,d.datetime(2026,a,b)).number_format='dd/mm/yyyy'; ws.cell(r,3 if amt>0 else 4,amt); ws.cell(r,5,t); ws.cell(r,6,f); ws.cell(r,7,'Contabilizzato')
 wb.save(out+'/finmov.xlsx')
+
+# Liste di movimenti inventate, con la stessa disposizione delle due app: due schermate che si sovrappongono.
+def elenco_intesa(name, rows, head):
+    im=Image.new('RGB',(1206,2622),'white'); dr=ImageDraw.Draw(im); f=lambda s,b=False: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans'+('-Bold' if b else '')+'.ttf',s)
+    dr.text((60,240),'Indietro',font=f(44),fill='#2a8a00'); y=330
+    if head: dr.text((50,350),'Tutti i movimenti',font=f(96,True),fill='#000'); y=980
+    for dt,t,a,acc,no in rows:
+        dr.line((0,y-6,1206,y-6),fill='#ccc',width=3); dr.text((226,y+30),dt,font=f(34,True),fill='#333')
+        if no: dr.text((760,y+30),'NON CONTABILIZZATO',font=f(30,True),fill='#2050e0')
+        dr.ellipse((45,y+120,180,y+255),fill='#fbe3e8'); dr.text((226,y+160),t,font=f(38),fill='#333'); dr.text((1100,y+158),a+' €',font=f(42,True),fill='#000',anchor='ra'); dr.text((226,y+262),acc,font=f(38),fill='#666'); y+=368
+    im.save(f'{out}/{name}.png')
+def elenco_fineco(name, rows, month):
+    im=Image.new('RGB',(1206,2622),'white'); dr=ImageDraw.Draw(im); f=lambda s,b=False: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans'+('-Bold' if b else '')+'.ttf',s)
+    dr.text((430,200),'Movimenti',font=f(60),fill='#0055a0'); dr.text((26,520),month,font=f(56,True),fill='#0055a0'); y=670
+    for l,a,dt in rows:
+        for i,x in enumerate(l): dr.text((30,y+72*i),x,font=f(36),fill='#000')
+        dr.text((1176,y+36),a+' €',font=f(46),fill='#c81414' if a[0]=='-' else '#0a8a0a',anchor='ra'); dr.text((30,y+72*len(l)),dt,font=f(34),fill='#999'); y+=72*len(l)+96; dr.line((30,y-24,1176,y-24),fill='#eee',width=3)
+    im.save(f'{out}/{name}.png')
+C='Conto 9999/00001111'; K='Carta 0000/00002222'
+L=[('22.11.2026','Pagamento Tramite Pos','-6,30',C,1),('22.11.2026','Pagamento Tramite Pos','-6,30',C,1),('22.11.2026','Ricarica carta prepagata','-100,00',C,0),('21.11.2026','Pagamento Tramite Pos','-121,45',C,1),('21.11.2026','Arrotondamento operazioni','-1,15',C,0),('21.11.2026','Pasticceria Finta','-16,80',C,0),('20.11.2026','Merceria Finta','-8,40',C,0)]
+elenco_intesa('mov1',L[:4],True); elenco_intesa('mov2',L[2:],False); elenco_intesa('movcarta',[('23.11.2026','Libreria Finta','-12,00',K,0),('22.11.2026','Ricarica ricevuta','+100,00',K,0)],True)
+elenco_fineco('finmov1',[(['Compravendita Titoli GAM BOND-','ACC Qta/Val.nom. 3,000000'],'903,60','20/11/2026'),(['PREVIDENZA FINTA Rata 250000001','Dec 19.11.2026'],'-90,00','19/11/2026'),(['Compravendita Titoli BETA FINTA','Qta/Val.nom. 2,000000'],'-41,20','18/11/2026'),(['Canone Mensile Conto Ottobre 2026'],'-7,10','06/11/2026')],'Novembre 2026')

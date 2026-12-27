@@ -3,6 +3,7 @@ import type { ProvaDB } from '../core/db';
 import { message } from '../core/errors';
 import { day, euro, parseCents, today } from '../core/money';
 import { decide, removeFinAccount, saveFinAccount, saveSetting, setBalance } from '../core/store';
+import { Cards } from './Cards';
 import { FundSheet } from './Fund';
 import { savedPacs } from './Pacs';
 import { FINECO, isFineco, isFund, JAR, pensionOf, type AccountLine } from '../core/wealth';
@@ -14,13 +15,14 @@ export function label(id: string, names: Map<string, string>): string {
 }
 export function Accounts({ db, data, refresh, titles }: View & { titles: (id: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null); const [msg, setMsg] = useState(''); const [name, setName] = useState<{ id: string; v: string } | null>(null);
-  const { lines, outcome: o, names } = data; const bank = lines.filter((l) => !isFineco(l.id)), all = lines.filter((l) => isFineco(l.id)), fin = all.filter((l) => !isFund(l.id)), funds = all.filter((l) => isFund(l.id)); const [fund, setFund] = useState<string | null | undefined>();
+  const { lines, outcome: o, names } = data; const bank = lines.filter((l) => !isFineco(l.id) && !data.cards.some((c) => c.id === l.id)), all = lines.filter((l) => isFineco(l.id)), fin = all.filter((l) => !isFund(l.id)), funds = all.filter((l) => isFund(l.id)); const [fund, setFund] = useState<string | null | undefined>();
   const at = (id: string, d: string) => { const l = lines.find((x) => x.id === id); return l && l.declared && d === l.asOf && !l.gap && !isFineco(id) ? l.cents : null; };
   const form = (l: AccountLine) => <BalanceForm key={l.id} db={db} line={l} title={label(l.id, names)} pension={data.each.get(l.id)?.pension ?? null} expected={at} done={async (t) => { setEdit(null); setMsg(t); await refresh(); }} cancel={() => setEdit(null)} />;
   const start = (id: string) => { setMsg(''); setEdit(id); };
   return <>
     <h1>Conti e saldi</h1><p className="lead">I file non contengono i saldi: scrivili ogni tanto per tenere tutto allineato.</p>{msg && <p className="msg" role="status">{msg}</p>}
     {bank.length > 0 && <section className="card"><h2>Intesa</h2>{bank.map((l) => edit === l.id ? form(l) : <div className="row" key={l.id} data-account={l.id}><span><strong>{label(l.id, names)}</strong><small>{l.cents === null ? 'Saldo non presente nei file' : <>Al {day(l.asOf!)}{l.moved ? <>, <Amt c={l.moved} sign /> dal {day(l.declared!.date)}</> : ''}</>}</small>{l.gap && <small className="alert">Tra il {day(l.declared!.date)} e il {day(l.asOf!)} mancano dei giorni nei file</small>}</span><button className="plain amount" onClick={() => start(l.id)}>{l.cents === null ? 'Scrivi il saldo' : <Amt c={l.cents} />}</button></div>)}</section>}
+    <Cards db={db} data={data} refresh={refresh} say={setMsg} />
     {fin.map((l) => { const f = data.each.get(l.id)!; return <section className="card" key={l.id} data-account={l.id}>{edit === l.id ? form(l) : <><div className="row"><span><strong>{label(l.id, names)}</strong><small>{f.asOf ? `Al ${day(f.asOf)}` : 'Totale di Fineco, con titoli e fondo pensione'}</small></span><button className="plain amount" onClick={() => start(l.id)}>{l.cents === null ? 'Scrivi il saldo' : <Amt c={f.cents!} />}</button></div>
       {f.low && <p className="alert">Il totale scritto è più basso di titoli e fondo pensione: deve comprenderli. Se il fondo pensione è già tra i titoli degli screenshot, lascialo vuoto.</p>}{f.cash !== null && <div className="row"><span>Liquidità</span><strong><Amt c={f.cash} /></strong></div>}{f.titles !== null && <div className="row"><span>Titoli{f.exact ? '' : ', stimati'}</span><strong><Amt c={f.titles} /></strong></div>}{f.pension !== null && <div className="row"><span>Fondo pensione</span><strong><Amt c={f.pension} /></strong></div>}
       <button className="second" onClick={() => titles(l.id)}>{f.titles === null ? 'Aggiungi i suoi titoli' : 'Aggiorna i suoi titoli'}</button>

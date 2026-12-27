@@ -33,3 +33,17 @@ def film(name,num,extra,black=False):
         p.stdin.close(); p.wait()
     print(name,len(ys)/fps,'s',t1)
 film('reg','12345678',0); film('regvivo','12345678',777); film('nero','1',0,True)
+
+# Lista movimenti inventata che scorre, per la lettura da registrazione.
+def scorri():
+    import os, subprocess
+    from PIL import Image
+    T='test/tmp'; a=Image.open(f'{T}/mov1.png'); b=Image.open(f'{T}/mov2.png'); full=Image.new('RGB',(1206,980+368*7+900),'white'); full.paste(a.crop((0,0,1206,980+368*4-10)),(0,0)); full.paste(b.crop((0,322,1206,322+368*5)),(0,980+368*2-8))
+    top=full.height-2622; ys=[0]*12
+    y=0
+    while y<top: y=min(top,y+45); ys.append(y)
+    ys+= [top]*14
+    p=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s','884x1922','-r','12','-i','-','-c:v','libvpx','-b:v','6M','-deadline','realtime',f'{T}/movimenti.webm'],stdin=subprocess.PIPE)
+    for y in ys: p.stdin.write(full.crop((0,y,1206,y+2622)).resize((884,1922)).tobytes())
+    p.stdin.close(); p.wait(); print('movimenti', len(ys)/12, 's')
+scorri()

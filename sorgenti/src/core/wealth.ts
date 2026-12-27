@@ -19,15 +19,15 @@ export function covered(from: string, to: string, periods: Period[]): boolean {
   return day > to;
 }
 /** Saldo = saldo dichiarato + movimenti successivi. Senza saldo dichiarato non si inventa nulla. */
-export function accounts(o: Outcome, balances: Balance[], periods: Period[], extra: string[] = []): AccountLine[] {
+export function accounts(o: Outcome, balances: Balance[], periods: Period[], extra: string[] = [], cards: string[] = []): AccountLine[] {
   const last = periods.map((p) => p.to).filter((x): x is string => !!x).sort().at(-1) ?? null;
-  const ids = [...new Set(o.active.map((m) => m.account))];
+  const ids = [...new Set([...o.active.map((m) => m.account), ...cards])];
   const line = (id: string, flow: { eff: string; cents: number }[]): AccountLine => {
     const d = balances.find((b) => b.account === id);
     if (!d) return { id, cents: null, asOf: null, moved: 0, gap: false };
     const moved = flow.filter((f) => f.eff > d.date).reduce((a, f) => a + f.cents, 0);
     const asOf = flow.length && last && last > d.date ? last : d.date;
-    return { id, cents: d.cents + moved, asOf, declared: d, moved, gap: asOf > d.date && !covered(next(d.date), asOf, periods) };
+    return { id, cents: d.cents + moved, asOf, declared: d, moved, gap: !cards.includes(id) && asOf > d.date && !covered(next(d.date), asOf, periods) };
   };
   const out = ids.map((id) => line(id, o.active.filter((m) => m.account === id)));
   const jar = o.active.filter((m) => m.kind === 'salvadanaio');

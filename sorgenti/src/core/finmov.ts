@@ -17,6 +17,13 @@ const num = (s: string) => Number(s.replace(/\./g, '').replace(',', '.'));
 const headerOf = (rows: RawRow[]) => { for (const r of rows.slice(0, 60)) { const map = {} as Record<Col, number>; for (const k of Object.keys(COLS) as Col[]) { const c = r.cells.find((x) => x.t === 's' && norm(x.v).toLowerCase() === COLS[k]); if (c) map[k] = c.c; } if (Object.keys(map).length === Object.keys(COLS).length) return { row: r.row, map }; } return null; };
 export const isFinecoFile = (rows: RawRow[]) => headerOf([...rows].sort((a, b) => a.row - b.row)) !== null;
 
+/** Tipo di operazione, titolo e quantita' dal testo della banca. */
+export function kindOf(title: string, full: string, cents: number): { kind: FinKind; name: string | null; qty: number; bad?: boolean } {
+  const kind: FinKind = /ritenuta|^riten|^rit\.div/i.test(title) ? 'ritenuta' : /dividend|cedol|^div\.su/i.test(title) ? 'dividendo' : /fondo pensione/i.test(title) ? 'pensione' : /canone|bollo|commission/i.test(title) ? 'costo' : 'altro';
+  if (/^compravendita titoli/i.test(title)) { const m = /^Compravendita Titoli (.+?) Qta\/Val\.nom\. ([\d.]+(?:,\d+)?)$/i.exec(full); return m && num(m[2]) > 0 ? { kind: cents < 0 ? 'acquisto' : 'vendita', name: m[1], qty: num(m[2]) } : { kind, name: null, qty: 0, bad: true }; }
+  if (kind === 'dividendo' || kind === 'ritenuta') { const m = /^(?:Rit\.)?div\.su ([\d.]+(?:,\d+)?) (.+)$/i.exec(full); if (m) return { kind, name: m[2], qty: num(m[1]) }; }
+  return { kind, name: null, qty: 0 };
+}
 export function parseFinecoMoves(raw: RawRow[], date1904 = false): FinParsed {
   const rows = [...raw].sort((a, b) => a.row - b.row); const h = headerOf(rows); if (!h) throw new Error('FINECO_COLONNE');
   const top = rows.filter((r) => r.row < h.row).flatMap((r) => r.cells.map((c) => norm(c.v))); const find = (re: RegExp) => top.map((t) => re.exec(t)).find(Boolean) ?? null;
@@ -28,9 +35,7 @@ export function parseFinecoMoves(raw: RawRow[], date1904 = false): FinParsed {
     const a = cell('plus'), b = cell('minus'); const one = a && !b ? a : b && !a ? b : null; const n = one?.t === 'n' ? numberToCents(one.v) : null;
     const cents = n === null ? null : one === a ? n : -Math.abs(n); if (cents === null || (one === a && cents < 0)) why.push('importo');
     const title = text('title'), full = text('full'); const state = text('state'); if (!title && !full) why.push('descrizione'); if (!state) why.push('stato');
-    let kind: FinKind = /ritenuta|^riten/i.test(title) ? 'ritenuta' : /dividend|cedol/i.test(title) ? 'dividendo' : /fondo pensione/i.test(title) ? 'pensione' : /canone|bollo|commission/i.test(title) ? 'costo' : 'altro'; let name: string | null = null, qty = 0;
-    if (/^compravendita titoli/i.test(title)) { const m = /^Compravendita Titoli (.+?) Qta\/Val\.nom\. ([\d.]+(?:,\d+)?)$/i.exec(full); if (m && num(m[2]) > 0) { kind = (cents ?? 0) < 0 ? 'acquisto' : 'vendita'; name = m[1]; qty = num(m[2]); } else why.push('titolo o quantità'); }
-    else if (kind === 'dividendo' || kind === 'ritenuta') { const m = /^(?:Rit\.)?div\.su ([\d.]+(?:,\d+)?) (.+)$/i.exec(full); if (m) { qty = num(m[1]); name = m[2]; } }
+    const k = kindOf(title, full, cents ?? 0); const { kind, name, qty } = k; if (k.bad) why.push('titolo o quantità');
     if (why.length) { out.problems.push({ row: r.row, why: why.join(', ') }); continue; }
     out.moves.push({ date: date!, value: value ?? date!, cents: cents!, title, full, booked: /^contabilizzato$/i.test(state), kind, name, qty });
   }

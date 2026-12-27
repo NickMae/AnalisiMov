@@ -4,6 +4,7 @@ import { day, euro, today } from '../core/money';
 import { waiting, type Waiting } from '../core/review';
 import { ownKey } from '../core/reconcile';
 import { decide, saveOverride, saveRule, saveSetting } from '../core/store';
+import { dropByHand } from './Cards';
 import { trip } from '../core/trips';
 import { tripsOf } from './Trips';
 import { CatIcon, Amt, Sheet, type View } from './kit';
@@ -25,7 +26,7 @@ export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; clo
     <div className="big"><Amt c={i.cents} /></div><p className="note">{day(i.date)}{i.booked ? '' : ', in attesa di contabilizzazione'}. {i.details}</p>
     <label className="field">Categoria<select id="cat" value={cat} onChange={(e) => setCat(e.target.value)}>{data.cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     {cat === i.cat ? <p className="note">{by}.</p> : <div className="stack">
-      <button onClick={() => run(() => saveRule(db, 'm:' + i.shop, cat, same.map((x) => x.key)))}>Applica a tutti i {same.length} di questo esercente e ai futuri</button>
+      {!i.shop.startsWith('~') && <button onClick={() => run(() => saveRule(db, 'm:' + i.shop, cat, same.map((x) => x.key)))}>Applica a tutti i {same.length} di questo esercente e ai futuri</button>}
       <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, cat }))}>Cambia solo questo</button></div>}
     {i.kind === 'bonifico' && <div className="stack"><p className="note">Se è verso un tuo conto non è una spesa. La scelta vale per {same.length === 1 ? 'questo bonifico' : `tutti i ${same.length} bonifici`} allo stesso destinatario e per i futuri.</p>
       {(['fineco', 'altro'] as const).map((to) => <button className="second" key={to} onClick={() => run(async () => { for (const x of same) if (x.over?.to || x.over?.cat) await saveOverride(db, { key: x.key, to: undefined, cat: undefined }); await saveRule(db, 't:' + i.shop, to); })}>{(to === 'fineco') === i.toFineco && i.inner ? '✓ ' : ''}{to === 'fineco' ? 'Verso un mio conto Fineco' : 'Verso un altro mio conto'}</button>)}
@@ -35,6 +36,8 @@ export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; clo
     {i.cents < 0 && !i.inner && !waitsOf(data)[i.key] && <label className="field">Dividi con altri<select id="dividi" value="" onChange={(e) => { const n = Number(e.target.value); if (n > 1) void run(() => saveSetting(db, 'attesi', { ...waitsOf(data), [i.key]: { at: new Date().toISOString(), cents: Math.round((-i.cents * (n - 1)) / n) } })); }}><option value="">Non divisa</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{`In ${n}: ti spettano ${euro(Math.round((-i.cents * (n - 1)) / n))}`}</option>)}</select></label>}
     {trips.length > 0 && i.cents < 0 && !i.inner && <div className="chips">{trips.map(({ t, inside }) => <button key={t.id} aria-pressed={inside} onClick={() => run(() => saveSetting(db, 'eventi', tripsOf(data).map((x) => (x.id !== t.id ? x : inside ? { ...x, add: (x.add ?? []).filter((k) => k !== i.key), skip: [...(x.skip ?? []), i.key] } : { ...x, skip: (x.skip ?? []).filter((k) => k !== i.key), add: [...(x.add ?? []), i.key] }))))}>{inside ? 'Togli da ' : 'Aggiungi a '}{t.name}</button>)}</div>}
     <label className="field">Nota<input value={note} onChange={(e) => setNote(e.target.value)} /></label>{note !== (i.note ?? '') && <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, note: note.trim() || undefined }))}>Salva la nota</button>}
-    <p className="note">Riga {i.row} del file originale. {same.length} movimenti con questo esercente.{data.outcome.fees.has(i.key) ? ' Commissione collegata al pagamento dallo stesso codice della banca.' : ''}</p>
+    {data.cards.length > 0 && i.cents < 0 && !data.cards.some((c) => c.id === i.account) && i.kind !== 'salvadanaio' && (() => { const now = data.items.some((x) => x.key === 'r:' + i.key) || i.inner; const cards = data.cards.filter((c) => c.from <= i.date); const set = (v: string) => run(() => saveSetting(db, 'ricariche', { ...((data.settings.get('ricariche') as Record<string, string> | undefined) ?? {}), [i.key]: v })); return cards.length === 0 ? null : !i.inner ? cards.map((c) => <button className="second" key={c.id} data-ricarica onClick={() => set(c.id)}>È una ricarica di {c.name}</button>) : now && i.kind !== 'bonifico' ? <button className="plain" onClick={() => set('')}>Non è una ricarica della carta</button> : null; })()}
+    {data.readings.some((l) => l.bank === 'mano' && i.key.startsWith(`l:${l.id}:`)) && <button className="danger" onClick={() => run(() => dropByHand(db, data, i.key))}>Elimina il movimento</button>}
+    <p className="note">{i.key.startsWith('r:') ? 'Ricavato dalla ricarica uscita dal conto.' : i.key.startsWith('l:mano') ? 'Scritto a mano.' : i.key.startsWith('l:') ? `Letto dallo schermo${i.shop.startsWith('~') ? ': il nome del negozio arriverà con l’Excel' : ''}.` : `Riga ${i.row} del file originale.`} {same.length} {same.length === 1 ? 'movimento' : 'movimenti'} con questo esercente.{data.outcome.fees.has(i.key) ? ' Commissione collegata al pagamento dallo stesso codice della banca.' : ''}</p>
   </Sheet>;
 }
