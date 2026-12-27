@@ -37,7 +37,7 @@ import { parseFund } from '../src/core/fund';
 import { densest, finecoRegular, isHigh, isLow, spreadAt, suspects, usual, monthsBetween, reviewMonths, simulate, typical, type SimInput } from '../src/core/simulate';
 import { assetFor, CATALOG } from '../src/core/catalog';
 import { effect, funds, PICKS, board, COVER, mark, stocks, type World as IdeaWorld } from '../src/core/ideas';
-import { parseFacts, type Facts } from '../src/core/market';
+import { parseFacts, perDay, type Facts } from '../src/core/market';
 import { basisOf, stale } from '../src/core/basis';
 import { dilute, path, sale } from '../src/core/rebalance';
 import { quantile } from '../src/core/simulate';
@@ -272,6 +272,9 @@ describe('mercato', () => {
     const short = funds({ ...w, span: 'breve' }); expect(new Set(short.list.map((i) => i.cls))).toEqual(new Set(['Liquidità', 'Obbligazioni'])); expect(funds({ ...w, span: 'breve', cash: 90000 }).list.find((i) => i.id === 'monetario')!.parts[0].score).toBe(0);
     const s = stocks(w); expect(s.list.map((i) => i.id)).toEqual(['KO']); expect(s.out.map((o) => o.name).sort()).toEqual(['Pfizer', 'Visa']); expect(s.ready).toBe(3); for (const i of [...f.list, ...s.list]) { expect(i.score).toBeGreaterThanOrEqual(0); expect(i.score).toBeLessThanOrEqual(100); expect(JSON.stringify([i.why, i.con])).not.toMatch(/NaN|undefined|\bnull\b|Infinity/); }
     const t = board(f.list); expect(new Set(t.top.map((i) => i.cls)).size).toBe(t.top.length); expect(t.top.length + t.rest.length).toBe(f.list.length); expect(funds({ ...w, rows: [rows[1]], mine: [] }).list.find((i) => i.id === 'emergenti')!.parts[0].score).toBe(50); expect(funds({ ...w, rows: [rows[1]], mine: [] }).list[0].id).toBe('mondo-em'); expect(effect(rd.mine, 1e6, rd.free[0].s)).toBeNull(); expect(funds({ rows: [], total: 0, cash: 0, mine: [], free: [], facts: [], span: 'medio' }).list.length).toBeGreaterThan(5);
+  });
+  it('elenco pubblico largo e neutro, dentro le 25 richieste al giorno', () => {
+    const st = CATALOG.filter((a) => a.news).map((a) => a.id); expect(st.length).toBeGreaterThan(80); expect(st).toEqual([...st].sort()); expect(perDay()).toBeLessThan(DAILY - 2); for (const id of st) expect(factsFor(id === 'META' ? 'Meta Platforms' : CATALOG.find((a) => a.id === id)!.name), id).not.toBeNull(); for (const a of CATALOG) expect(assetFor(a.id === 'META' ? 'Meta Platforms' : a.name)?.id === a.id || !a.news, a.id).toBe(true);
   });
   it('voti: il dato mancante non vale mai 50, copertura e ordine dichiarati', () => {
     const p = (...l: [number, number | null][]) => l.map(([weight, score]) => ({ name: '', weight, score, why: '' })); expect(mark(p([75, 80], [25, null]))).toEqual({ score: 80, cover: 75, low: 60, high: 85 }); expect(mark(p([COVER - 1, 90], [100 - COVER + 1, null])).score).toBeNull(); expect(mark(p([50, null], [50, null]))).toEqual({ score: null, cover: 0, low: 0, high: 100 });
