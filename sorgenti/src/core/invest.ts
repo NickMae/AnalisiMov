@@ -7,7 +7,7 @@ export interface Instrument { name: string; cls?: string; ter?: number; isin?: s
 export const CLASSES = ['Azioni globali', 'Azioni di area o settore', 'Mercati emergenti', 'Azioni singole', 'Obbligazioni', 'Materie prime', 'Liquidità', 'Altro'];
 export const NONE = 'Da classificare';
 /** Proposta ricavata dal solo nome: va confermata dall'utente. */
-export const suggest = (name: string, type?: string): string | null => /azion/i.test(type ?? '') ? 'Azioni singole' : /bond|treasury|govt|obblig|btp|bot\b/i.test(name) ? 'Obbligazioni' : /emerging|emergent/i.test(name) ? 'Mercati emergenti' : /all-?world|msci world|acwi/i.test(name) ? 'Azioni globali' : /gold|silver|commod|\boro\b/i.test(name) ? 'Materie prime' : /ucits etf/i.test(name) ? 'Azioni di area o settore' : null;
+export const suggest = (name: string, type?: string): string | null => /azion/i.test(type ?? '') ? 'Azioni singole' : /bond|treasury|govt|global agg|obblig|btp|bot\b/i.test(name) ? 'Obbligazioni' : /overnight rate|money market|monetario/i.test(name) ? 'Liquidità' : /emerging|emergent/i.test(name) ? 'Mercati emergenti' : /all-?world|msci world|acwi/i.test(name) ? 'Azioni globali' : /gold|silver|commod|\boro\b/i.test(name) ? 'Materie prime' : /ucits etf/i.test(name) ? 'Azioni di area o settore' : null;
 export interface Row { name: string; qty: string; type?: string; value: number | null; exact: boolean; gain: number; w: number; cls: string; sure: boolean; ter?: number; stock: boolean; pmc?: string }
 /** Titoli di tutti i conti: lo stesso titolo su due conti diventa una riga sola. */
 export function rowsOf(snaps: Snapshot[], meta: Instrument[]): { rows: Row[]; total: number; other: number } {

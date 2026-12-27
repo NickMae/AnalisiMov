@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { diffDays } from '../core/dates';
-import { MarketDB, news as readNews, update, type News, type Progress, type Series } from '../core/market';
+import { MarketDB, news as readNews, update, type Facts, type News, type Progress, type Series } from '../core/market';
 import { day, today } from '../core/money';
 import { assetFor, factsFor } from '../core/catalog';
 import { hits, type Feed, type Hit } from '../core/feed';
-import { radar, type Card, type Radar } from '../core/radar';
-import { byPrice, trust } from '../core/verdict';
+import { radar, type Radar } from '../core/radar';
 import { saveSetting } from '../core/store';
 import { Amt, Empty, pct, Sheet, type View } from './kit';
 import type { Data } from './useData';
 
-export interface Mkt { feed: Feed | null; series: Series[]; news: News[]; used: number; stop: Progress['stop']; at: string | null; busy: boolean; left: number; run: () => void }
+export interface Mkt { feed: Feed | null; series: Series[]; news: News[]; facts: Facts[]; used: number; stop: Progress['stop']; at: string | null; busy: boolean; left: number; run: () => void }
 const db = new MarketDB();
 /** Aggiorna da solo all'apertura e quando l'app torna in primo piano. Con l'app chiusa iOS non lo permette. */
 export function useMarket(data: Data | null): Mkt {
-  const key = data?.settings.get('chiave') as string | undefined; const [m, setM] = useState<Omit<Mkt, 'run' | 'busy' | 'left' | 'feed'>>({ series: [], news: [], used: 0, stop: null, at: null }); const [busy, setBusy] = useState(false); const [left, setLeft] = useState(0); const [feed, setFeed] = useState<Feed | null>(null); const live = !!data;
-  const read = useCallback(async () => { const [series, news, log, st] = await Promise.all([db.series.toArray(), db.news.toArray(), db.log.get(new Date().toISOString().slice(0, 10)), db.state.get('ultimo')]); const u = st?.value as { at: string; stop: Progress['stop']; left: number } | undefined; setM({ series, news, used: log?.n ?? 0, stop: u?.stop ?? null, at: u?.at ?? null }); if (u) setLeft(u.left); }, []);
+  const key = data?.settings.get('chiave') as string | undefined; const [m, setM] = useState<Omit<Mkt, 'run' | 'busy' | 'left' | 'feed'>>({ series: [], news: [], facts: [], used: 0, stop: null, at: null }); const [busy, setBusy] = useState(false); const [left, setLeft] = useState(0); const [feed, setFeed] = useState<Feed | null>(null); const live = !!data;
+  const read = useCallback(async () => { const [series, news, facts, log, st] = await Promise.all([db.series.toArray(), db.news.toArray(), db.facts.toArray(), db.log.get(new Date().toISOString().slice(0, 10)), db.state.get('ultimo')]); const u = st?.value as { at: string; stop: Progress['stop']; left: number } | undefined; setM({ series, news, facts, used: log?.n ?? 0, stop: u?.stop ?? null, at: u?.at ?? null }); if (u) setLeft(u.left); }, []);
   const run = useCallback(async () => { if (!key || navigator.onLine === false) return; setBusy(true); try { await update(db, key, (p) => { setLeft(p.left); if (p.done % 5 === 0) void read(); }); } catch { /* lo stato resta quello precedente */ } setBusy(false); await read(); }, [key, read]);
   useEffect(() => { void read(); }, [read]);
   useEffect(() => { if (!live) return; const get = () => { if (document.visibilityState === 'visible') void readNews(db).then(setFeed); }; get(); document.addEventListener('visibilitychange', get); return () => document.removeEventListener('visibilitychange', get); }, [live]);
@@ -36,14 +35,11 @@ export function Market({ db: own, data, refresh, m, go }: View & { m: Mkt; go: (
     {r.all && <section className="card" id="scenario"><h2>Il tuo portafoglio tra un anno</h2><Bounds r={r.all} total={r.value?.cents ?? data.holdings.total} /><p className="note">Ho simulato più di mille anni possibili partendo da {r.all.weeks} settimane vere. Serve a capire quanto rischi, non quanto guadagnerai.{r.allCover < 0.95 ? ` Copre il ${pct(r.allCover * 100, 0)} dei titoli.` : ''}</p></section>}
     {r.waiting.length > 0 && <section className="card"><h2>In arrivo</h2><p>{r.waiting.map((x) => x.name).join(', ')}.</p></section>}
     {r.unknown.length > 0 && <section className="card"><h2>Non seguiti</h2><p>{r.unknown.map((x) => x.name).join(', ')}: non sono nell'elenco pubblico dell'app.</p></section>}
-    {r.ideas.length > 0 && <><h2>Titoli che non hai e che stanno salendo</h2><p className="note">I cinque che salgono con meno scossoni, tra quelli che seguo. Non serve comprarli: prima controlla in «Posso?» se hai i soldi per farlo.</p>{r.ideas.map((c) => <Idea key={c.asset.id} c={c} />)}<button className="second" onClick={() => go('consigli')}>Vai a Consigli, Posso?</button></>}
+    <button className="second" onClick={() => go('idee')}>Idee nuove, con voto e motivi</button>
     {edit && <KeySheet old={key} save={async (k) => { await saveSetting(own, 'chiave', k); setEdit(false); await refresh(); m.run(); }} close={() => setEdit(false)} />}</>;
 }
 export function Bounds({ r, total }: { r: NonNullable<Radar['all']>; total?: number }) {
   return <>{([['Se va male', r.low], ['Se va come al solito', r.mid], ['Se va bene', r.high]] as const).map(([l, v]) => <div className="row" key={l}><span>{l}{l !== 'Se va come al solito' && <small>1 volta su 20 va {l === 'Se va male' ? 'peggio' : 'meglio'}</small>}</span><strong className={v < -0.005 ? 'down' : v > 0.005 ? 'up' : ''}>{total ? <><Amt c={Math.round(total * (1 + v))} /> </> : ''}{sign(v)}</strong></div>)}<div className="row"><span>Probabilità di perdere più del 20%</span><strong>{pct(r.bad * 100, 0)}</strong></div></>;
-}
-function Idea({ c }: { c: Card }) {
-  const v = byPrice(c), t = trust(c.test); return <section className="card vcard v-buy" data-segnale={c.asset.id}><div className="tiphead"><h2>{c.asset.name}</h2></div><p className="vhead">{v.head}</p><p>{v.why}</p>{!c.s.same && <p className="note">I prezzi sono quelli di {c.s.sym}, un fondo simile quotato in America.</p>}<details><summary>Quanto posso fidarmi?</summary><p>{t.text}</p>{c.range && <><h3>Tra un anno</h3><Bounds r={c.range} /></>}</details></section>;
 }
 function KeySheet({ old, save, close }: { old?: string; save: (k: string | null) => Promise<void>; close: () => void }) {
   const [v, setV] = useState(''); const k = v.trim(); const ok = /^[A-Za-z0-9]{8,32}$/.test(k);

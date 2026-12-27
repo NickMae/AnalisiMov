@@ -6,18 +6,20 @@ import { day, parseCents, today } from '../core/money';
 import { drop, saveInstrument, saveOp } from '../core/store';
 import { Pacs } from './Pacs';
 import { ChangeCard, Performance } from './Perf';
+import { Ideas } from './Ideas';
+import type { Mkt } from './Market';
 import type { Feed } from '../core/feed';
 import type { Series } from '../core/market';
 import { PortMap, PriceChart, RiskCard, WatchBox } from './PortMap';
 import { Amt, Empty, Line, Meter, pct, Seg, Sheet, type View } from './kit';
 
 export interface OpSeed { name: string; date: string; cents: number; fee: number; qty?: number }
-type Tab = 'titoli' | 'pac' | 'rendimento' | 'operazioni';
-export function Invest(v: View & { go: (t: string) => void; feed: Feed | null; series: Series[] }) {
-  const { data } = v; const [tab, setTab] = useState<Tab>('titoli'); const [open, setOpen] = useState<Row | null>(null); const [seed, setSeed] = useState<OpSeed | null>(null);
-  return <><h1>Investimenti</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ titoli: 'Titoli', pac: 'PAC', rendimento: 'Resa', operazioni: 'Operazioni' }} />
+type Tab = 'titoli' | 'idee' | 'pac' | 'rendimento' | 'operazioni';
+export function Invest(v: View & { go: (t: string) => void; feed: Feed | null; series: Series[]; m: Mkt; first?: 'idee' }) {
+  const { data } = v; const [tab, setTab] = useState<Tab>(v.first ?? 'titoli'); const [open, setOpen] = useState<Row | null>(null); const [seed, setSeed] = useState<OpSeed | null>(null);
+  return <><h1>Investimenti</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ titoli: 'Titoli', idee: 'Idee', pac: 'PAC', rendimento: 'Resa', operazioni: 'Operazioni' }} />
     {tab === 'titoli' && (data.folio ? <><Titles {...v} open={setOpen} /><ChangeCard data={data} feed={v.feed} go={() => setTab('rendimento')} /><button className="second" onClick={() => v.go('proposte')}>Cosa vendere, tenere o comprare</button><button onClick={() => v.go('analisi')}>Analizza il portafoglio</button></> : <Empty title="Nessun titolo"><p>Aggiungi gli screenshot di Portafoglio, Sintesi dell'app Fineco.</p><button onClick={() => v.go('importa')}>Importa</button></Empty>)}
-    {tab === 'pac' && <Pacs {...v} register={setSeed} />}{seed && <OpSheet {...v} seed={seed} close={() => setSeed(null)} />}
+    {tab === 'idee' && <Ideas {...v} />}{tab === 'pac' && <Pacs {...v} register={setSeed} />}{seed && <OpSheet {...v} seed={seed} close={() => setSeed(null)} />}
     {tab === 'rendimento' && <Performance data={data} feed={v.feed} series={v.series} go={v.go} />}{tab === 'operazioni' && <Ops {...v} />}
     {open && <TitleSheet {...v} r={open} close={() => setOpen(null)} />}</>;
 }
