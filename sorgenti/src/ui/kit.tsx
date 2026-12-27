@@ -3,7 +3,7 @@ import type { Category } from '../core/categories';
 import type { ProvaDB } from '../core/db';
 import type { Basis } from '../core/basis';
 import type { Point } from '../core/history';
-import { day, euro } from '../core/money';
+import { day, euro, euro0 } from '../core/money';
 import type { Data } from './useData';
 
 export interface View { db: ProvaDB; data: Data; refresh: () => Promise<void> }
@@ -11,6 +11,9 @@ export interface View { db: ProvaDB; data: Data; refresh: () => Promise<void> }
 export const Amt = ({ c, sign }: { c: number; sign?: boolean }) => <span className="amt">{sign && c > 0 ? '+' : ''}{euro(c)}</span>;
 /** Data dei dati, affidabilita' e cosa farebbe cambiare il consiglio: sempre in vista, mai in fondo a un menu. */
 export const BasisLine = ({ b }: { b: Basis }) => <p className="basis" data-base><span>Dati del {day(b.date)}</span><span>Affidabilità {b.trust}</span><span>Cambia con: {b.flip.charAt(0).toLowerCase() + b.flip.slice(1)}</span></p>;
+export const About = ({ c }: { c: number }) => <span className="amt">{euro0(c)}</span>;
+/** Ricorda un risultato finche' i dati non cambiano: `load` crea un oggetto nuovo a ogni aggiornamento. */
+export function once<K extends object, V>(f: (k: K) => V): (k: K) => V { const m = new WeakMap<K, V>(); return (k) => { if (!m.has(k)) m.set(k, f(k)); return m.get(k)!; }; }
 export const pct = (n: number, d = 1) => n.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%';
 export const Seg = <T extends string>({ value, options, onChange, label }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string }) => <div className="seg" role="group" aria-label={label}>{(Object.keys(options) as T[]).map((k) => <button key={k} aria-pressed={k === value} onClick={() => onChange(k)}>{options[k]}</button>)}</div>;
 export const Meter = ({ v, max, color, mark }: { v: number; max: number; color?: string; mark?: number }) => <svg className="meter" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect className="track" width="100" height="8" rx="1" /><rect width={max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : 0} height="8" rx="1" fill={color ?? 'var(--acc)'} />{!!mark && <rect className="mark" x={Math.min(99, mark)} width="1" height="8" />}</svg>;

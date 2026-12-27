@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { diffDays } from '../core/dates';
-import { message } from '../core/errors';
 import type { Row } from '../core/invest';
 import { day, today } from '../core/money';
-import { complete, dossierFor, parseDossiers, recent, validIsin, type Dossier, type Rule1 } from '../core/propose';
+import { complete, dossierFor, recent, validIsin, type Dossier, type Rule1 } from '../core/propose';
 import type { Card } from '../core/radar';
-import { saveInstrument, saveSetting } from '../core/store';
+import { saveInstrument } from '../core/store';
 import { SORT, trust, verdict, type Verdict, type Word } from '../core/verdict';
 import { stale, type Basis } from '../core/basis';
 import { NONE } from '../core/invest';
@@ -15,6 +14,7 @@ import { scen } from '../core/whatif';
 import { pacsOf } from './Pacs';
 import { Amt, BasisLine, Empty, pct, Sheet, type View } from './kit';
 import { Bounds, hitsOf, NewsRow, radarOf, type Mkt } from './Market';
+import { Decide, entryOf, isSettled } from './Now';
 import type { Data } from './useData';
 
 export const TONE: Record<Word, string> = { vendi: 'v-sell', riduci: 'v-cut', compra: 'v-buy', decidi: 'v-ask', prezzo: 'v-info', sospeso: 'v-stop', tieni: 'v-hold' };
@@ -43,16 +43,15 @@ function Roads({ x, data }: { x: Judged; data: Data }) {
 /** Il segnaposto {€} diventa un importo, cosi' "Nascondi importi" lo sfoca come gli altri. */
 const Fill = ({ t, c, sure }: { t: string; c: number; sure: boolean }) => { const [a, b] = t.split('{€}'); return b === undefined ? <>{a}</> : <>{a}{sure ? '' : 'circa '}<Amt c={c} />{b}</>; };
 export function Verdicts({ db, data, refresh, go, m }: View & { go: (t: string) => void; m: Mkt }) {
-  const [open, setOpen] = useState<Row | null>(null); const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null); const [only, setOnly] = useState<Word | null>(null); const now = today(); const on = !!data.settings.get('chiave');
+  const [open, setOpen] = useState<Row | null>(null); const [dec, setDec] = useState<Judged | null>(null); const [only, setOnly] = useState<Word | null>(null); const now = today(); const on = !!data.settings.get('chiave');
   if (!data.holdings.rows.length) return <Empty title="Servono i titoli"><p>Importa uno screenshot o una registrazione di Fineco: esamino ogni titolo che possiedi.</p><button onClick={() => go('importa')}>Importa</button></Empty>;
-  const all = judge(data, m); const news = hitsOf(data, m.feed); const list = ((data.settings.get('schede') as Dossier[] | undefined) ?? []).map(complete); const n = (w: Word) => all.filter((x) => x.v.word === w).length; const shown = only ? all.filter((x) => x.v.word === only) : all; const cur = open && all.find((x) => x.r.name === open.name);
-  const pick = async (i: HTMLInputElement) => { const f = i.files?.[0]; i.value = ''; if (!f) return; try { if (f.size > 1e6) throw new Error('Il file è troppo grande'); const l = parseDossiers(await f.text()); await saveSetting(db, 'schede', [...list.filter((o) => !l.some((x) => x.isin === o.isin)), ...l]); await refresh(); setMsg({ t: `${l.length} schede caricate.` }); } catch (e) { setMsg({ t: message(e), bad: true }); } };
+  const all = judge(data, m); const news = hitsOf(data, m.feed); const n = (w: Word) => all.filter((x) => x.v.word === w).length; const shown = only ? all.filter((x) => x.v.word === only) : all; const cur = open && all.find((x) => x.r.name === open.name);
   return <><div className="vcount" role="group" aria-label="Filtra per giudizio">{SORT.filter(n).map((w) => <button key={w} className={TONE[w]} aria-pressed={only === w} onClick={() => setOnly(only === w ? null : w)}><strong>{n(w)}</strong>{WORD[w]}</button>)}</div>
     {!on && <section className="card warn"><h2>Mancano i prezzi</h2><p>Servono per valore aggiornato, andamento e oscillazioni. Si attivano una volta, gratis.</p><button className="second" onClick={() => go('mercato')}>Attiva i prezzi</button></section>}
     {shown.map((x, i) => { const { r, rule, v, card, d, b } = x; const t = card && v.from === 'prezzi' ? trust(card.test) : null; const mine = news.filter((h) => h.names.includes(r.name) && h.topic !== 'altra comunicazione').slice(0, 3); const ev = d ? recent(d, now) : [];
       const ask = v.word === 'decidi'; const body = <><p className="vhead">{v.head}</p><p>{v.why}</p><p className="vtodo"><strong>Cosa fare.</strong> <Fill t={v.todo} c={v.cents} sure={r.exact} /></p>
         <div className="row"><span>Quanto ne hai<small>{pct(r.w)} dei tuoi titoli</small></span><span className="right"><strong>{r.value === null ? '–' : <Amt c={r.value} />}</strong><small className={r.gain < 0 ? 'down' : 'up'}><Amt c={r.gain} sign /></small></span></div>
-        {v.note.map((x) => <p className="note" key={x}>{x}</p>)}{(v.word === 'vendi' || v.word === 'riduci') && <Roads x={x} data={data} />}<BasisLine b={b} />
+        {v.note.map((x) => <p className="note" key={x}>{x}</p>)}{(v.word === 'vendi' || v.word === 'riduci') && <Roads x={x} data={data} />}<BasisLine b={b} />{(v.word === 'vendi' || v.word === 'riduci' || v.word === 'compra') && !isSettled(data, 'titolo:' + r.name) && <button className="second" onClick={() => setDec(x)}>Decidi</button>}
         {mine.length > 0 && <details><summary>Ultime notizie: {mine.length}</summary>{mine.map((h) => <NewsRow key={h.u} h={h} />)}</details>}
         {t && <details><summary>Quanto posso fidarmi?</summary><p>{t.text}</p>{card!.range && <><h3>Tra un anno potrebbe valere</h3><Bounds r={card!.range} total={card!.now ?? r.value ?? undefined} /></>}</details>}
         {d && <details><summary>Scheda del {day(d.date)}</summary>{diffDays(d.date, now) > 30 && <p className="msg bad">È vecchia: aggiornala prima di decidere.</p>}{ev.length > 0 && <><h3>Notizie</h3><ul>{ev.map((e) => <li key={e.date + e.text}>{day(e.date)}: {e.text}</li>)}</ul></>}{([['Motivi per vendere', d.sell], ['Motivi per comprare', d.buy], ['A favore', d.good], ['Contro', d.bad], ['Da controllare', d.watch]] as const).map(([h, l]) => l.length > 0 && <div key={h}><h3>{h}</h3><ul>{l.map((x) => <li key={x}>{x}</li>)}</ul></div>)}<p><strong>{d.ask}</strong></p><p className="note">ISIN {d.isin}{rule.isin ? '' : ', da confermare'}. Fonti: {d.sources.join('; ')}.</p></details>}
@@ -61,9 +60,8 @@ export function Verdicts({ db, data, refresh, go, m }: View & { go: (t: string) 
       return ask ? <section className="card vline" key={r.name} data-prop={r.name}>{(i === 0 || shown[i - 1].v.word !== 'decidi') && <p className="note">Per questi non ho ancora un giudizio. Toccane uno per i dettagli.</p>}<details><summary><span>{r.name}</span><Chip w={v.word} /></summary>{body}</details></section>
         : <section className={'card vcard ' + TONE[v.word]} key={r.name} data-prop={r.name}><div className="tiphead"><h2>{r.name}</h2><Chip w={v.word} tag={v.tag} /></div>{body}</section>; })}
     <button className="second" onClick={() => go('idee')}>Idee nuove, che non hai ancora</button>
-    <section className="card"><details><summary>Come nascono questi giudizi</summary><p><strong>Se hai scritto quanto ne vuoi avere</strong>, confronto quello che hai con quello che volevi.</p><p><strong>Se non l'hai scritto</strong>, ti dico solo se il prezzo è in salita, in calo o stabile, rispetto alla media di nove mesi e all'ultimo anno. È un'informazione, non un ordine.</p><p>Con titoli più vecchi di 35 giorni, o prezzi più vecchi di 14, il giudizio si sospende.</p><p className="note">È una regola semplice, uguale per tutti: può sbagliare. Non conosce i tuoi progetti e non sono un consulente abilitato.</p></details>
-      <details><summary>Schede preparate a parte</summary><p className="note">Facoltative. {list.length ? `Ne hai ${list.length}.` : 'Non ne hai.'}</p><label className="file small">{list.length ? 'Aggiorna le schede' : 'Carica le schede'}<input type="file" id="schede" onChange={(e) => pick(e.currentTarget)} /></label></details>{msg && <p className={'msg' + (msg.bad ? ' bad' : '')} role="status">{msg.t}</p>}</section>
-    {cur && <RuleSheet db={db} data={data} refresh={refresh} r={cur.r} rule={cur.rule} d={cur.d} close={() => setOpen(null)} />}</>;
+    <section className="card"><details><summary>Come nascono questi giudizi</summary><p><strong>Se hai scritto quanto ne vuoi avere</strong>, confronto quello che hai con quello che volevi.</p><p><strong>Se non l'hai scritto</strong>, ti dico solo se il prezzo è in salita, in calo o stabile, rispetto alla media di nove mesi e all'ultimo anno. È un'informazione, non un ordine.</p><p>Con titoli più vecchi di 35 giorni, o prezzi più vecchi di 14, il giudizio si sospende.</p><p className="note">È una regola semplice, uguale per tutti: può sbagliare. Non conosce i tuoi progetti e non sono un consulente abilitato.</p></details></section>
+    {dec && <Decide db={db} data={data} refresh={refresh} tip={'titolo:' + dec.r.name} title={`${dec.r.name}: ${dec.v.word}`} date={dec.b.date} entry={entryOf(dec)} close={() => setDec(null)} />}{cur && <RuleSheet db={db} data={data} refresh={refresh} r={cur.r} rule={cur.rule} d={cur.d} close={() => setOpen(null)} />}</>;
 }
 function RuleSheet({ db, refresh, r, rule, d, close }: View & { r: Row; rule: Rule1; d: Dossier | null; close: () => void }) {
   const [isin, setIsin] = useState(rule.isin ?? d?.isin ?? ''); const [target, setTarget] = useState(rule.target === undefined ? '' : String(rule.target).replace('.', ',')); const [again, setAgain] = useState<string>(rule.again ?? ''); const [why, setWhy] = useState(rule.why ?? ''); const [err, setErr] = useState('');

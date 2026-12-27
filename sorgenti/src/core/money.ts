@@ -15,6 +15,8 @@ export function numberToCents(v: string): number | null {
   return Math.round(n) || 0;
 }
 const F = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+/** Senza centesimi: per stime e scenari, dove sarebbero finti. */
+export const euro0 = (c: number) => euro(Math.round(c / 100) * 100).replace(/,00/, '');
 export const euro = (cents: number) => F.format(cents / 100);
 export const day = (iso: string) => iso.split('-').reverse().join('/');
 export const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
