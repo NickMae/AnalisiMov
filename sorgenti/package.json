@@ -1,6 +1,6 @@
 {
   "name": "analisimov",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "description": "App personale per spese e investimenti: tutto resta sul telefono",
   "scripts": {
     "typecheck": "tsc --noEmit",

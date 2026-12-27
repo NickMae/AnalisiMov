@@ -1,5 +1,5 @@
 import { cardOf, topUps, type Card, type TopUps } from '../core/cards';
-import { asReadings, NOTICE, type NoticeStore } from '../core/notices';
+import { asReadings, NOTICE, noticeBalances, type NoticeStore } from '../core/notices';
 import { asFinMove, asMovement, rowKey, settle, spanOf, type Reading } from '../core/readings';
 import { alerts, fullMonths, monthsOf, recurring, refunds, type Alert, type Recurring } from '../core/analysis';
 import { adopt, classify, type Category, type Item, type Rule } from '../core/categories';
@@ -57,7 +57,7 @@ export async function load(db: ProvaDB): Promise<Data> {
   const readSpans = bankReads.filter((l) => !onCard({ account: l.account } as Movement)).map(spanOf).filter((x): x is Period => !!x);
   const periods = [...main.map((i) => i.period), ...readSpans]; const covers = (a: string, b: string) => covered(a, b, periods);
   const first = classify(outcome, cats, rules, [...mine.values()]);
-  const lines = accounts(outcome, balances, periods, finIds, cards.map((c) => c.id));
+  const lines = accounts(outcome, noticeBalances(balances, conf.get('avvisi') as NoticeStore | undefined, noticeOf, cards.map((c) => c.id)), periods, finIds, cards.map((c) => c.id));
   const { total: all_, fineco, each } = withFineco(lines, snaps, balances); const total = all_ - (withPension ? 0 : fineco.pension ?? 0);
   const asOf = [...periods.map((p) => p.to), ...live.filter((x) => x.l.bank === 'intesa' && !x.l.id.startsWith(NOTICE) && !onCard({ account: x.l.account } as Movement)).map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; for (const c of cards) names.set(c.id, c.name);
   const told = live.filter((x) => x.l.id.startsWith(NOTICE)); const seen1 = [asOf, ...told.map((x) => x.r.date)].filter((x): x is string => !!x).sort().at(-1) ?? null; const ahead = told.filter((x) => !asOf || x.r.date > asOf).reduce((a, x) => a + x.r.cents, 0);

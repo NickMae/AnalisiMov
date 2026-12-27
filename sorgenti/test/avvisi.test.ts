@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { asReadings, fresh, parseNotices, type Notice } from '../src/core/notices';
+import { asReadings, fresh, noticeBalances, parseNotices, type Notice } from '../src/core/notices';
 import { settle, type Known } from '../src/core/readings';
 import { spendable, type FlowIn } from '../src/core/cashflow';
 import { DEFAULTS, type Item } from '../src/core/categories';
 
 const row = (d: string, e = '25,50', n = 'BAR FINTO', c = '1234') => `${d}\nHai effettuato un pagamento di ${e} EUR presso ${n} con la tua carta *${c}.\n`;
+const real = (e: string, d: string, h: string, da: string, left = '', c = '1234') => `💸 Hai pagato ${e} € con la carta *${c} il ${d} alle ore ${h} da ${da}${left ? ` Hai ancora a disposizione ${left}€.` : ''}\n`;
+describe('testo vero degli avvisi, con dati inventati', () => {
+  it('bancomat e prepagata: negozio senza citta, ora, saldo residuo', () => {
+    const p = parseNotices(real('1.009,90', '24.12', '16:56', 'NEGOZIO 12, CITTA FINTA.') + real('7,50', '27.12', '9:22', 'PAYPAL *FINTO, I_00000,Citta .', '1.050,10', '9999') + real('3,00', '26.12', '10:00', 'BAR S.R.L..'), '2026-12-27'); expect(p).toEqual({ undated: 0, other: [], list: [{ date: '2026-12-24', stamp: '2026-12-24 16:56', cents: -100990, shop: 'NEGOZIO 12', card: '1234' }, { date: '2026-12-27', stamp: '2026-12-27 09:22', cents: -750, shop: 'PAYPAL *FINTO', card: '9999', left: 105010 }, { date: '2026-12-26', stamp: '2026-12-26 10:00', cents: -300, shop: 'BAR S.R.L.', card: '1234' }] });
+  });
+  it("l'anno che manca: dicembre letto a gennaio resta dell'anno prima, ma una data vicina al testo comanda", () => { expect(parseNotices(real('1,00', '30.12', '10:00', 'BAR, X.'), '2027-01-03').list[0].date).toBe('2026-12-30'); expect(parseNotices('24 DIC 2025\nPagamento con carta\n' + real('1,00', '24.12', '10:00', 'BAR, X.'), '2027-01-03').list[0].date).toBe('2025-12-24'); expect(parseNotices(real('1,00', '31.02', '10:00', 'BAR, X.'), '2027-01-03')).toMatchObject({ undated: 1, list: [] }); });
+  it('avvisi accodati senza andare a capo e testo spezzato su piu righe', () => { const l = parseNotices(real('1,00', '26.12', '10:00', 'BAR, X.').trim() + real('2,00', '26.12', '11:00', 'BAR, X.', '5,00').trim() + real('3,00', '26.12', '12:00', 'BAR, X.'), '2026-12-27').list; expect(l.map((n) => [n.cents, n.left])).toEqual([[-100, undefined], [-200, 500], [-300, undefined]]); expect(parseNotices('Hai pagato 4,00 € con la carta *1234 il 26.12 alle\nore 17:22 da BAR, X. Hai ancora a disposizione 9,00€.', '2026-12-27').list[0]).toMatchObject({ cents: -400, left: 900 }); });
+  it('saldo della prepagata: vince il piu recente, mai sul conto', () => {
+    const s = { at: '', list: parseNotices(real('1,00', '26.12', '10:00', 'A, X.', '20,00', '9999') + real('2,00', '27.12', '10:00', 'A, X.', '18,00', '9999') + real('2,00', '27.12', '11:00', 'A, X.', '1,00', '1234'), '2026-12-27').list }; const of = (c: string) => (c === '9999' ? 'Carta F' : 'Conto 1'); const b = (date: string, at: string) => [{ account: 'Carta F', cents: 5, date, at }];
+    expect(noticeBalances(b('2026-12-01', '2026-12-01T10:00:00Z'), s, of, ['Carta F'])).toMatchObject([{ account: 'Carta F', cents: 1800, date: '2026-12-27' }]); expect(noticeBalances(b('2026-12-27', '2026-12-27T20:00:00Z'), s, of, ['Carta F'])[0].cents).toBe(5); expect(noticeBalances(b('2026-12-28', '2026-12-28T08:00:00Z'), s, of, ['Carta F'])[0].cents).toBe(5); expect(noticeBalances([], undefined, of, ['Carta F'])).toEqual([]);
+  });
+});
 describe('notifiche di Intesa', () => {
   it('legge importo, negozio, carta e data in piu formati', () => {
     const p = parseNotices(row('27/12/2026, 20:49') + row('27 dic 2026 alle ore 9:05', '1.234,00', "L'ANGOLO S.R.L. 24") + row('2026-12-26T08:00:01+01:00', '3,00', 'X SPA', '9999') + row('5/1/26 07:00'), '2026-12-27'); expect(p.list).toEqual([{ date: '2026-12-27', stamp: '2026-12-27 20:49', cents: -2550, shop: 'BAR FINTO', card: '1234' }, { date: '2026-12-27', stamp: '2026-12-27 09:05', cents: -123400, shop: "L'ANGOLO S.R.L. 24", card: '1234' }, { date: '2026-12-26', stamp: '2026-12-26 08:00:01', cents: -300, shop: 'X SPA', card: '9999' }, { date: '2026-01-05', stamp: '2026-01-05 07:00', cents: -2550, shop: 'BAR FINTO', card: '1234' }]);
