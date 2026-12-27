@@ -1,3 +1,4 @@
+import { isWage } from './pay';
 import { inMonth, recurring, totals, type Recurring } from './analysis';
 import type { Category, Item } from './categories';
 import { addDays, addMonths, diffDays, median, monthEnd, sameDay, sum } from './dates';
@@ -40,7 +41,7 @@ export function forecastCash(x: FlowIn, today = x.asOf): FlowOut {
   const rows = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}); const t = typical(rows); const kind = new Map(x.cats.map((c) => [c.id, c.group])); const live = x.rec.filter((r) => r.active && kind.get(r.cat) !== 'trasferimento');
   // Per le entrate vale l'importo tipico: se l'ultimo accredito era una tredicesima non deve ripetersi ogni mese.
   const price = new Map(x.items.map((i) => [i.key, i.cents])); const paid = live.filter((r) => r.cents < 0), got = live.filter((r) => r.cents > 0).map((r) => { const m = Math.round(median(r.keys.slice(-12).map((k) => price.get(k) ?? r.cents))) || r.cents; return { ...r, cents: m, monthly: Math.round((r.monthly * m) / r.cents) }; }); const fixed = 0 - sum(paid.map((r) => r.monthly)), sure = sum(got.map((r) => r.monthly)); const vout = x.own?.out ?? t?.out ?? 0, vin = x.own?.in ?? t?.in ?? 0; const variable = Math.max(0, vout - fixed), otherIn = Math.max(0, vin - sure);
-  const said = x.own?.in !== undefined && x.own?.out !== undefined; const auto = trust(t, x.months, Math.max(0, diffDays(x.asOf, today))); const { level, reasons } = auto.level === 'insufficiente' && said ? { level: 'bassa' as Trust, reasons: ['Uso entrate e uscite scritte da te: la storia caricata non basta per verificarle.'] } : auto; const enough = !!t && t.n >= MIN_MONTHS; const sigma = enough ? t.sigma : 0.2 * vout, size1 = enough ? t.n : 1; const seasonal: string[] = []; const months: MonthPlan[] = []; let cash = x.cash, raw = x.cash; const path: { d: string; v: number }[] = []; const first = x.asOf.slice(0, 7); const all = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}, 36);
+  const said = x.own?.in !== undefined && x.own?.out !== undefined; const auto = trust(t, x.months, Math.max(0, diffDays(x.asOf, today))); const { level, reasons } = auto.level === 'insufficiente' && said ? { level: 'bassa' as Trust, reasons: ['Uso il mese tipo confermato da te: la storia caricata è ancora corta per verificarlo.'] } : auto; const enough = !!t && t.n >= MIN_MONTHS; const sigma = enough ? t.sigma : 0.2 * vout, size1 = enough ? t.n : 1; const seasonal: string[] = []; const months: MonthPlan[] = []; let cash = x.cash, raw = x.cash; const path: { d: string; v: number }[] = []; const first = x.asOf.slice(0, 7); const all = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}, 36);
   const last = monthEnd(addMonths(first, x.months)); const due = upcoming(x.pacs, addDays(x.asOf, 1), last); const ends = x.ends ?? {}; const floor = x.floor ?? 0;
   const events = x.extras.flatMap((e) => (e.yearly ? Array.from({ length: 6 }, (_, k) => ({ ...e, date: sameDay(e.date, 12 * k) })) : [e]));
   const plan: Line[] = [...[...paid, ...got].flatMap((r) => dates(r, x.asOf, last, ends[r.id]).map((d): Line => ({ date: d, label: r.label, cents: r.cents, kind: r.cents > 0 ? 'entrata' : 'fissa' }))), ...due.map((d): Line => ({ date: d.date, label: d.pac.name, cents: -(d.cents + d.pac.fee), kind: 'pac' })), ...events.map((e): Line => ({ date: e.date, label: e.name, cents: e.cents, kind: 'evento' }))];
@@ -56,9 +57,9 @@ export function forecastCash(x: FlowIn, today = x.asOf): FlowOut {
 export interface Back { ym: string; expected: number; actual: number; odd: boolean; saved: boolean }
 /** Riprova la previsione sui mesi gia' passati usando solo cio' che si sapeva il giorno prima. Confronta entrate meno uscite, senza spostamenti tra conti. */
 export function backcast(x: Pick<FlowIn, 'items' | 'cats' | 'full' | 'choice'>, saved: Saved[] = []): Back[] {
-  const odd = new Set(reviewMonths(x.items, x.cats, x.full, x.choice ?? {}).filter((r) => r.oddOut || r.oddIn).map((r) => r.ym));
+  x = { ...x, own: undefined } as typeof x; const view = reviewMonths(x.items, x.cats, x.full, x.choice ?? {}); const odd = new Set(view.filter((r) => r.oddOut || r.oddIn).map((r) => r.ym));
   return x.full.slice(-6).flatMap((ym): Back[] => {
-    const day = addDays(ym + '-01', -1); const known = x.full.filter((m) => m < ym); const a = totals(inMonth(x.items, ym), x.cats); const s = saved.filter((k) => k.at < ym + '-01').at(-1)?.months.find((m) => m.ym === ym);
+    const day = addDays(ym + '-01', -1); const known = x.full.filter((m) => m < ym); const a = view.find((v) => v.ym === ym) ?? totals(inMonth(x.items, ym), x.cats); const s = saved.filter((k) => k.at < ym + '-01').at(-1)?.months.find((m) => m.ym === ym);
     if (s) return [{ ym, expected: s.net, actual: a.in - a.out, odd: odd.has(ym), saved: true }]; if (known.length < MIN_MONTHS) return []; const past = x.items.filter((i) => i.date <= day); const o = forecastCash({ ...x, items: past, full: known, rec: recurring(past, day), asOf: day, cash: 1e11, pacs: [], extras: [], months: 1 }); const m = o.months.find((k) => k.ym === ym);
     return m && o.trust !== 'insufficiente' ? [{ ym, expected: m.saving, actual: a.in - a.out, odd: odd.has(ym), saved: false }] : [];
   });
@@ -68,9 +69,13 @@ export interface Saved { at: string; months: { ym: string; net: number; end: num
 export const remember = (old: Saved[], at: string, f: FlowOut): Saved[] | null => (f.trust === 'insufficiente' || old.some((o) => o.at.slice(0, 7) === at.slice(0, 7)) ? null : [...old, { at, months: f.months.filter((m) => !m.partial).map((m) => ({ ym: m.ym, net: m.saving, end: m.end })) }].slice(-24));
 /** Accrediti dello stesso datore piu' alti del solito, o doppi nel mese: possibili tredicesima, quattordicesima o premio. Solo proposti. */
 export function bonuses(items: Item[], rec: Recurring[]): { label: string; date: string; cents: number }[] {
-  return rec.filter((r) => r.cents > 0 && r.cadence === 'mensile').flatMap((r) => { const l = items.filter((i) => i.shop === r.shop && i.cents > 0 && !i.inner && !i.refundOf); const pay = median(l.map((i) => i.cents)); const by = new Map<string, Item[]>(); for (const i of l) by.set(i.date.slice(0, 7), [...(by.get(i.date.slice(0, 7)) ?? []), i]);
-    // Nel mese lo stipendio e' l'accredito piu' vicino al solito; gli altri, o la parte molto sopra, sono un di piu'.
+  const all = rec.filter((r) => r.cents > 0 && r.cadence === 'mensile'); const plus = all.filter(isWage); const taken = new Set(plus.flatMap((r) => r.keys)); const price = new Map(items.map((i) => [i.key, i]));
+  // Dentro gli stipendi riconosciuti conta solo la parte molto sopra il solito; gli altri accrediti dello stesso datore sono un di piu'.
+  const wages = plus.flatMap((r) => { const pay = r.cents; const over = r.keys.flatMap((k) => { const i = price.get(k); return i && i.cents > pay * 1.4 ? [{ label: i.label, date: i.date, cents: i.cents - pay }] : []; });
+    const more = items.filter((i) => i.cents > 0 && !i.inner && !i.refundOf && !taken.has(i.key) && (i.shop === r.shop || (isWage(r) && i.cat === 'stipendio'))); for (const i of more) taken.add(i.key); return [...over, ...more.map((i) => ({ label: i.label, date: i.date, cents: i.cents }))].filter((b) => b.cents >= 0.3 * pay); });
+  const others = all.filter((r) => !isWage(r)).flatMap((r) => { const l = items.filter((i) => i.shop === r.shop && i.cents > 0 && !i.inner && !i.refundOf); const pay = median(l.map((i) => i.cents)); const by = new Map<string, Item[]>(); for (const i of l) by.set(i.date.slice(0, 7), [...(by.get(i.date.slice(0, 7)) ?? []), i]);
     return [...by.values()].flatMap((g) => { const [main, ...rest] = [...g].sort((a, b) => Math.abs(a.cents - pay) - Math.abs(b.cents - pay)); return [...(main.cents > pay * 1.4 ? [{ label: main.label, date: main.date, cents: main.cents - pay }] : []), ...rest.map((i) => ({ label: i.label, date: i.date, cents: i.cents }))].filter((b) => b.cents >= 0.3 * pay); }); });
+  return [...wages, ...others].sort((a, b) => a.date.localeCompare(b.date));
 }
 export interface Spendable { ym: string; budget: number; spent: number; left: number; perDay: number; days: number; fixed: number; invested: number; in: number }
 /** Quanto resta per le spese variabili del mese: entrate normali, meno impegni e investimenti, meno quanto gia' speso. Null se i dati sono vecchi. */

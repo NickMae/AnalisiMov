@@ -21,14 +21,17 @@ export const isHigh = (v: number, d: { center: number; spread: number }) => v > 
 export const isLow = (v: number, d: { center: number; spread: number }) => v < d.center - Math.max(0.35 * Math.abs(d.center), 2 * d.spread);
 
 export interface Why { name: string; extra: number }
-export interface MonthView { ym: string; in: number; out: number; oddIn: boolean; oddOut: boolean; auto: { in: boolean; out: boolean }; why: Why[]; top: { label: string; cents: number }[] }
+export interface MonthView { ym: string; in: number; out: number; oddIn: boolean; oddOut: boolean; auto: { in: boolean; out: boolean }; why: Why[]; top: { label: string; cents: number }[]; /** Spese delle categorie che fanno a se', tolte da `out`. */ apart: number }
 export type Choice = Record<string, boolean>;
+const APART = /matrimon|nozze|viagg|vacanz/i;
+/** Categorie fuori dal mese tipo: matrimonio e viaggi da sole, le altre se l'utente lo dice. Si toglie la spesa, non il mese intero: con poca storia ogni mese conta. */
+export const isApart = (c: Category, choice: Choice) => c.group === 'spesa' && (choice['cat:' + c.id] ?? (c.id === 'viaggi' || APART.test(c.name)));
 /** Classifica i mesi completi. `choice` ("out:2026-10") sono le correzioni dell'utente e vincono sempre. */
 export function reviewMonths(items: Item[], cats: Category[], full: string[], choice: Choice, last = 12): MonthView[] {
-  const list = full.slice(-last); const t = list.map((ym) => ({ ym, l: inMonth(items, ym).filter((i) => !i.inner), ...totals(inMonth(items, ym), cats) })); const dOut = densest(t.map((x) => x.out)), dIn = densest(t.map((x) => x.in));
+  const away = new Set(cats.filter((c) => isApart(c, choice)).map((c) => c.id)); const all = items; items = all.filter((i) => !away.has(i.cat)); const list = full.slice(-last); const t = list.map((ym) => ({ ym, apart: 0 - sum(inMonth(all, ym).filter((i) => away.has(i.cat)).map((i) => i.cents)), l: inMonth(items, ym).filter((i) => !i.inner), ...totals(inMonth(items, ym), cats) })); const dOut = densest(t.map((x) => x.out)), dIn = densest(t.map((x) => x.in));
   const rows = t.map((x) => { const auto = { in: !!dIn && (isHigh(x.in, dIn) || isLow(x.in, dIn)), out: !!dOut && isHigh(x.out, dOut) }; return { x, auto, oddIn: choice['in:' + x.ym] ?? auto.in, oddOut: choice['out:' + x.ym] ?? auto.out }; });
   const spend = cats.filter((c) => c.group === 'spesa'); const of = (l: Item[], id: string) => -sum(l.filter((i) => i.cat === id).map((i) => i.cents)); const calm = rows.filter((r) => !r.oddOut);
-  return rows.map(({ x, auto, oddIn, oddOut }) => ({ ym: x.ym, in: x.in, out: x.out, oddIn, oddOut, auto,
+  return rows.map(({ x, auto, oddIn, oddOut }) => ({ ym: x.ym, in: x.in, out: x.out, oddIn, oddOut, auto, apart: x.apart,
     why: oddOut ? spend.map((c) => ({ name: c.name, extra: Math.round(of(x.l, c.id) - mean(calm.map((r) => of(r.x.l, c.id)))) })).filter((w) => w.extra > 0).sort((a, b) => b.extra - a.extra).slice(0, 3) : [],
     top: oddOut ? x.l.filter((i) => i.cents < 0).sort((a, b) => a.cents - b.cents).slice(0, 3).map((i) => ({ label: i.label, cents: -i.cents })) : [] }));
 }
@@ -58,6 +61,10 @@ export function suspects(items: Item[], months: string[], out: number): { shop: 
   const m = new Map<string, { shop: string; label: string; kind: 'bonifico' | 'altro'; monthly: number; count: number }>();
   for (const i of items) { if (i.cents >= 0 || i.inner || !i.shop || !months.includes(i.date.slice(0, 7)) || (i.kind !== 'bonifico' && !(i.kind === 'altro' && /fond[oi]\b|invest|eurizon|risparmio|gestione patr|titoli|polizza|\bpac\b/i.test(i.label + ' ' + i.details)))) continue; const kind = i.kind === 'bonifico' ? 'bonifico' : 'altro'; const k = kind + i.shop; const o = m.get(k) ?? { shop: i.shop, label: i.label, kind, monthly: 0, count: 0 }; o.monthly -= i.cents / Math.max(1, months.length); o.count++; m.set(k, o); }
   return [...m.values()].map((x) => ({ ...x, monthly: Math.round(x.monthly) })).filter((x) => x.monthly >= Math.max(3000, 0.04 * out)).sort((a, b) => b.monthly - a.monthly).slice(0, 5);
+}
+/** Mese tipo voce per voce, senza le categorie a parte: mediana dei mesi completi, o media se sono meno di tre. Base da confermare quando la storia e' corta. */
+export function perCategory(items: Item[], cats: Category[], full: string[], choice: Choice): { id: string; name: string; cents: number }[] {
+  const l = full.slice(-6); if (!l.length) return []; return cats.filter((c) => c.group === 'spesa' && !isApart(c, choice)).map((c) => { const v = l.map((m) => Math.max(0, -sum(inMonth(items, m).filter((i) => i.cat === c.id).map((i) => i.cents)))).sort((a, b) => a - b); const h = v.length >> 1; const x = v.length < 3 ? mean(v) : v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2; return { id: c.id, name: c.name, cents: Math.round(x / 1000) * 1000 }; }).filter((x) => x.cents > 0 || items.some((i) => i.cat === x.id));
 }
 /** Mesi interi tra due date, arrotondati al giorno uguale o precedente. */
 export const monthsBetween = (a: string, b: string) => { let k = 0; while (k < 720 && sameDay(a, k + 1) <= b) k++; return k; };

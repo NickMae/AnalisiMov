@@ -57,6 +57,7 @@ export const shopOf = (m: Pick<Movement, 'title' | 'details'>) => labelOf(m).toL
 
 /** Un pagamento letto dallo schermo di cui la banca non mostra ancora il negozio: non si impara nulla da lui. */
 export const nameless = (m: Pick<Movement, 'key' | 'title'>) => m.key.startsWith('l:') && /^(pagamento (tramite )?pos|movimento|prelievo)$/i.test(m.title.trim());
+export const isPay = (m: Pick<Movement, 'cents' | 'category'>) => m.cents > 0 && /stipend|pension/i.test(m.category) && !/previdenza|fondo/i.test(m.category);
 export const bankCategory = (name: string) => BANK.find(([r]) => r.test(name))?.[1];
 export function classify(o: Outcome, cats: Category[], rules: Rule[], overrides: Override[]): Item[] {
   const known = new Map(cats.map((c) => [c.id, c]));
@@ -72,11 +73,13 @@ export function classify(o: Outcome, cats: Category[], rules: Rule[], overrides:
   const list = o.active.map((m): Item => {
     const v = over.get(m.key);
     const shop = nameless(m) ? '~' + m.key : shopOf(m);
-    const to = v?.to ?? (m.kind === 'bonifico' ? (rule.get('t:' + shop) as Override['to']) : undefined);
+    // "Stipendi e pensioni" lo scrive la banca: una regola nata da un altro movimento con lo stesso nome non puo' farlo sparire dalle entrate.
+    const pay = isPay(m); const to = v?.to ?? (m.kind === 'bonifico' && !pay ? (rule.get('t:' + shop) as Override['to']) : undefined);
     const own = o.own.has(m.key) || !!to;
     let cat = pick(v?.cat), by: Item['by'] = 'te';
     if (!cat && (m.kind === 'salvadanaio' || own)) { cat = pick(to === 'fineco' ? 'investimenti' : 'interni') ?? 'interni'; by = own ? 'te' : 'banca'; }
-    if (!cat && (cat = pick(rule.get('m:' + shop)))) by = 'regola';
+    if (!cat && pay && (cat = pick('stipendio'))) by = 'banca';
+    if (!cat && (cat = pick(rule.get('m:' + shop)))) { if (m.cents < 0 && cat === 'stipendio') cat = undefined; else by = 'regola'; }
     if (!cat && (cat = pick(learned(shop)))) by = 'appresa';
     const spend = m.cents < 0; const text = labelOf(m);
     if (!cat && spend && m.kind === 'altro' && SUBS.test(text) && (cat = pick('abbonamenti'))) by = 'nome';
