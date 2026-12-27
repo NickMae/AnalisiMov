@@ -9,6 +9,7 @@ import { Amt, Sheet, type View } from './kit';
 import type { Data } from './useData';
 
 const put = (db: ProvaDB, key: string, value: unknown) => saveSetting(db, key, value);
+export const patchCard = async (db: ProvaDB, card: string, p: Partial<Card>) => { const l = ((await db.settings.get('carte'))?.value as Card[] | undefined) ?? []; await saveSetting(db, 'carte', l.map((c) => (c.id === card ? { ...c, ...p } : c))); };
 const id = () => Date.now().toString(36);
 /** Movimento scritto a mano su una carta. Se il saldo scritto e' dello stesso giorno o successivo, il saldo si aggiorna, altrimenti lo farebbe mancare. */
 export async function addByHand(db: ProvaDB, data: Data, c: Card, m: { date: string; cents: number; title: string }, already: boolean) {

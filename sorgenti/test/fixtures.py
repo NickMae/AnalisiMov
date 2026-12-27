@@ -134,3 +134,13 @@ for k,(g,op,amt) in enumerate(((13,'Cartoleria Finta',-9.0),(12,'Ricarica ricevu
     for i,v in enumerate([d.datetime(2026,11,g),op,'inventato','Carta 0000/00003333','SI','Altre uscite','EUR',amt]): ws.cell(21+k,i+1,v)
     ws.cell(21+k,1).number_format='mm-dd-yy'
 wb.save(out+'/cartasola.xlsx')
+
+# Due casi difficili: un file con due carte sconosciute e uno in cui la banca scrive il numero del conto.
+def solo(name, rows):
+    wb=openpyxl.load_workbook(out+'/cartasola.xlsx'); ws=wb.active; ws['C15']=len(rows)
+    for k,(g,op,acc,amt) in enumerate(rows):
+        for i,v in enumerate([d.datetime(2026,10,g),op,'inventato',acc,'SI','Altre uscite','EUR',amt]): ws.cell(21+k,i+1,v)
+        ws.cell(21+k,1).number_format='mm-dd-yy'
+    wb.save(f'{out}/{name}.xlsx')
+solo('duecarte',[(13,'Fioraio Finto','Carta 0000/00007777',-3.0),(12,'Edicola Finta','Carta 0000/00008888',-4.0)])
+solo('comeconto',[(14,'Giocattoli Finti','Conto 9999/00001111',-5.0),(12,'Vivaio Finto','Conto 9999/00001111',-6.0)])

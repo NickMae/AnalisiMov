@@ -12,7 +12,7 @@ import { isCard, parseIntesa, type Movement } from '../core/intesa';
 import { reconcile, type Outcome } from '../core/reconcile';
 import { accounts, covered, FINECO, isFineco, latest, order, portfolioAll, withFineco, type AccountLine, type Fineco, type Period } from '../core/wealth';
 
-export interface ImportInfo extends ImportRec { period: Period; read: number; cards: number; plastic: number; problems: number; failed: boolean }
+export interface ImportInfo extends ImportRec { period: Period; read: number; cards: number; plastic: number; owner: string | null; problems: number; failed: boolean }
 export interface Data {
   imports: ImportInfo[]; outcome: Outcome; decisions: Decision[]; snapshots: Snapshot[]; statements: Statement[]; lines: AccountLine[]; folio: ReturnType<typeof portfolioAll>; fineco: Fineco; each: Map<string, Fineco>; names: Map<string, string>; finIds: string[]; withPension: boolean; total: number; rows: number;
   cats: Category[]; rules: Rule[]; items: Item[]; months: string[]; full: string[]; asOf: string | null; rec: Recurring[]; alerts: Alert[]; refunds: ReturnType<typeof refunds>;
@@ -36,9 +36,11 @@ export async function load(db: ProvaDB): Promise<Data> {
   const info = imports.filter((i) => i.slot === 'intesa-conto').map((i): ImportInfo => {
     try {
       const p = parseIntesa(byImport.get(i.id) ?? [], i);
+      // File assegnato dall'utente a una carta: comanda la sua scelta, anche se la banca ci scrive il numero del conto. Tolta la carta, il file non torna mai tra le spese del conto.
+      if (i.account) { const c = cards.find((x) => x.id === i.account); const own = c ? p.movements.filter((m) => m.date >= c.from).map((m) => ({ ...m, account: c.id })) : []; plastic.push(...own); return { ...i, period: { from: p.from, to: p.to }, read: 0, cards: p.movements.length - own.length, plastic: own.length, owner: i.account, problems: p.problems.length, failed: false }; }
       const kept = p.movements.filter((m) => !isCard(m) && !cardOf(m.account, cards)); for (const m of kept) all.push(m); const own = p.movements.filter((m) => isCard(m) || !!cardOf(m.account, cards)).flatMap((m) => { const c = cardOf(m.account, cards); if (!c) note(m.account); return c && m.date >= c.from ? [{ ...m, account: c.id }] : []; }); plastic.push(...own);
-      return { ...i, period: { from: p.from, to: p.to }, read: kept.length, cards: p.movements.length - kept.length - own.length, plastic: own.length, problems: p.problems.length, failed: false };
-    } catch { return { ...i, period: { from: null, to: null }, read: 0, cards: 0, plastic: 0, problems: 0, failed: true }; }
+      return { ...i, period: { from: p.from, to: p.to }, read: kept.length, cards: p.movements.length - kept.length - own.length, plastic: own.length, owner: !kept.length && own.length ? own[0].account : null, problems: p.problems.length, failed: false };
+    } catch { return { ...i, period: { from: null, to: null }, read: 0, cards: 0, plastic: 0, owner: null, problems: 0, failed: true }; }
   });
   // Righe lette dallo schermo o scritte a mano: valgono finche' non arriva il file della banca.
   const main = info.filter((i) => i.read > 0 || !(i.plastic + i.cards)); /* un file della sola carta non dice nulla sui giorni del conto */ const spans = main.filter((i) => !i.failed).map((i) => ({ ...i.period, at: i.importedAt }));

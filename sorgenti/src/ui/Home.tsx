@@ -23,11 +23,13 @@ import type { Data } from './useData';
 import { Chip, judge, type Judged } from './Verdicts';
 
 export function Home({ db, data, refresh, go, m }: View & { go: (t: string) => void; m: Mkt }) {
-  const [span, setSpan] = useState<'m' | 't' | 'a' | 'x'>('t'); const [what, setWhat] = useState<'tutto' | 'banca'>('tutto'); const [sheet, setSheet] = useState<'dettaglio' | 'spendo' | 'ordine' | null>(null);
+  const [span, setSpan] = useState<'m' | 't' | 'a' | 'x'>('t'); const [picked, setWhat] = useState<'tutto' | 'banca' | null>(null); const [sheet, setSheet] = useState<'dettaglio' | 'spendo' | 'ordine' | null>(null);
   const { lines, fineco: f, folio, items, cats, asOf } = data;
   if (!items.length && !folio) return <><h1>Benvenuto</h1><Empty title="Importa i primi dati"><p>Serve l'Excel "Lista Operazioni" di Intesa. Poi aggiungi gli screenshot, o una registrazione dello schermo, di Fineco e scrivi i saldi.</p><button onClick={() => go('importa')}>Importa</button></Empty></>;
   const missing = lines.filter((l) => l.cents === null).map((l) => (isFineco(l.id) && data.each.get(l.id)?.titles ? 'la liquidità di ' + label(l.id, data.names) : 'il saldo di ' + label(l.id, data.names)));
   const ym = asOf?.slice(0, 7) ?? today().slice(0, 7); const now = inMonth(items, ym); const t = totals(now, cats);
+  // Con pochi giorni di valori Fineco il patrimonio completo sarebbe una riga piatta: finche' non ha un mese di storia si apre su Intesa.
+  const days = data.worth.length > 1 ? diffDays(data.worth[0].d, data.worth.at(-1)!.d) : 0; const short = days < 30 && data.bank.length > data.worth.length; const what = picked ?? (short ? 'banca' : 'tutto');
   const src = what === 'tutto' && data.worth.length > 1 ? data.worth : data.bank; const end = src.at(-1)?.d; const from = end ? { m: addDays(end, -30), t: addDays(end, -91), a: addDays(end, -365), x: '0' }[span] : '0'; const pts = src.filter((p) => p.d >= from);
   const old = [asOf && diffDays(asOf, today()) > 35 ? `I movimenti Intesa si fermano al ${day(asOf)}` : '', data.snapshots.at(-1) && diffDays(data.snapshots.at(-1)!.date, today()) > 35 ? `I titoli Fineco sono del ${day(data.snapshots.at(-1)!.date)}` : ''].filter(Boolean);
   const pacs = pacsOf(data).map((p) => ({ p, n: nextOne(p, today()) })).filter((x) => x.n).sort((a, b) => a.n!.date.localeCompare(b.n!.date));
@@ -55,8 +57,8 @@ export function Home({ db, data, refresh, go, m }: View & { go: (t: string) => v
       {pts.length > 1 && <p className="note">{what === 'tutto' && data.worth.length > 1 ? 'Andamento del patrimonio' : 'Andamento dei soli conti Intesa'}</p>}
       {pts.length > 1 && <Line points={pts} name={what === 'tutto' && data.worth.length > 1 ? 'Patrimonio' : 'Conti Intesa'} />}
       {pts.length > 1 && <Seg label="Periodo" value={span} onChange={setSpan} options={{ m: 'Mese', t: '3 mesi', a: 'Anno', x: 'Tutto' }} />}
-      {data.worth.length > 1 && data.bank.length > data.worth.length && <Seg label="Serie" value={what} onChange={setWhat} options={{ tutto: 'Tutto', banca: 'Solo Intesa' }} />}
-      {data.finecoSeries.length === 1 && <p className="note">Il patrimonio completo parte dal {day(data.finecoSeries[0].d)}, primo valore Fineco noto.</p>}<button className="heroact" id="dettaglio" onClick={() => setSheet('dettaglio')}>Vedi com'è diviso</button></section>
+      {data.worth.length > 1 && data.bank.length > data.worth.length && <Seg label="Serie" value={what} onChange={setWhat} options={{ banca: 'Conti Intesa', tutto: 'Patrimonio' }} />}
+      {short && data.finecoSeries.length > 0 && <p className="note">Il patrimonio con Fineco si può disegnare solo dal {day(data.finecoSeries[0].d)}, primo valore noto. Si allunga ogni volta che aggiorni i titoli.</p>}<button className="heroact" id="dettaglio" onClick={() => setSheet('dettaglio')}>Vedi com'è diviso</button></section>
     <div className="two"><button className="second" onClick={() => go('importa')}>Aggiorna i dati</button><button className="second" onClick={() => go('simula')}>Simula il futuro</button></div>
     {data.outcome.open.length > 0 && <section className="card warn"><h2>Da confermare: {data.outcome.open.length}</h2><p>Finché non decidi, contano separatamente e i totali sono provvisori.</p>{data.outcome.open.slice(0, 5).map((p) => <Confirm key={p.key} p={p} act={async (k, y) => { await decide(db, k, y); await refresh(); }} />)}{data.outcome.open.length > 5 && <p>Altre {data.outcome.open.length - 5} dopo queste.</p>}</section>}
     {order.filter((k) => !off.includes(k)).map((k) => <Fragment key={k}>{blocks[k]}</Fragment>)}
