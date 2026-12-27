@@ -4,12 +4,15 @@ import { parseCents } from '../core/money';
 import { removeCategory, saveCategory, saveRule, saveSetting } from '../core/store';
 import { Amt, Sheet, type View } from './kit';
 import { sum } from '../core/dates';
+import { CATALOG } from '../core/catalog';
+import { perDay } from '../core/market';
 
 const PAGES: [string, string, string][] = [['mercato', 'Prezzi e notizie', 'Prezzi automatici, notizie ufficiali e idee'], ['simula', 'Simula il futuro', 'Conto, investimenti e pensione fino a una data'], ['analisi', 'Analisi', 'Obiettivi, raggi X degli ETF, simulazioni'], ['importa', 'Importa', 'Excel, screenshot e registrazioni dello schermo'], ['storico', 'Storico Fineco', 'Acquisti, vendite, dividendi, versamenti'], ['conti', 'Conti e saldi', 'Scrivi e controlla i saldi'], ['categorie', 'Categorie e budget', 'Nomi, colori e limiti mensili'], ['regole', 'Regole', 'Come vengono scelte le categorie'], ['backup', 'Backup', 'Salva, ripristina o cancella tutto'], ['prove', 'Stato dell\'app', 'Dati integri, uso senza rete, backup']];
 export function More({ db, data, refresh, go }: View & { go: (t: string) => void }) {
   const hidden = !!data.settings.get('privacy'); 
   return <><h1>Altro</h1><section className="card menu">{PAGES.map(([id, t, d]) => <button className="mv" key={id} onClick={() => go(id)}><span className="grow">{t}<small>{d}</small></span><i className="chev" aria-hidden="true" /></button>)}</section>
-    <section className="card"><h2>Privacy</h2><button className="second" aria-pressed={hidden} onClick={async () => { await saveSetting(db, 'privacy', !hidden); await refresh(); }}>{hidden ? 'Mostra gli importi' : 'Nascondi gli importi'}</button><p className="note">Sfoca le cifre sullo schermo. I tuoi dati restano solo su questo iPhone. L'app può contattare soltanto il fornitore dei prezzi, se lo attivi, con richieste uguali per tutti.</p></section>
+    <section className="card"><h2>Privacy</h2><button className="second" aria-pressed={hidden} onClick={async () => { await saveSetting(db, 'privacy', !hidden); await refresh(); }}>{hidden ? 'Mostra gli importi' : 'Nascondi gli importi'}</button><p className="note">Sfoca le cifre sullo schermo. I tuoi dati restano solo su questo iPhone. </p>
+      <details id="rete"><summary>Cosa esce da questo iPhone</summary><div className="row"><span>Sito dell'app<small>file, notizie uguali per tutti, prova di connessione. Vede il tuo indirizzo di rete, nessun dato tuo</small></span></div><div className="row"><span>Alpha Vantage, solo se attivi i prezzi<small>la tua chiave, l'indirizzo di rete e un elenco fisso di {CATALOG.length} titoli, circa {Math.round(perDay())} richieste al giorno. Non sa quali possiedi</small></span></div><div className="row"><span>Siti delle notizie<small>solo se tocchi una notizia: vedono la visita</small></span></div><p className="note">Ogni altro invio è bloccato dalle regole di sicurezza della pagina.</p></details></section>
     <p className="note">Versione {__APP_VERSION__}</p></>;
 }
 export function Categories({ db, data, refresh }: View) {

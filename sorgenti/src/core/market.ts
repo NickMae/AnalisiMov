@@ -54,16 +54,19 @@ const figure = (v: unknown) => (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(
 export function parseFacts(j: Json, id: string, at: string): Facts {
   if (typeof j.Symbol !== 'string') throw new MarketError('simbolo'); return { id, at, margin: figure(j.ProfitMargin), roe: figure(j.ReturnOnEquityTTM), growth: figure(j.QuarterlyRevenueGrowthYOY), pe: figure(j.PERatio), fpe: figure(j.ForwardPE), quarter: /^\d{4}-\d{2}-\d{2}$/.test(String(j.LatestQuarter)) ? String(j.LatestQuarter) : null };
 }
+/** Ogni quanti giorni si aggiorna ogni voce. Con questo elenco servono in media meno di 25 richieste al giorno: lo controlla una prova. */
+export const AGE = { price: 8, news: 28, facts: 60, fx: 3 };
+export const perDay = () => { const n = CATALOG.filter((a) => a.news).length; const miss = CATALOG.filter((a) => a.syms.length > 1).length; return CATALOG.length / AGE.price + n / AGE.news + n / AGE.facts + 1 / AGE.fx + miss / 30; };
 export interface Progress { left: number; stop: Fail | null; done: number }
 const day = () => new Date().toISOString().slice(0, 10); const age = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
 /** Cosa manca, dal piu' vecchio. L'ordine dipende solo dall'elenco pubblico e dall'eta' dei dati. */
 export async function todo(m: MarketDB): Promise<{ kind: 'fx' | 'price' | 'news' | 'facts'; a?: Asset }[]> {
   const s = new Map((await m.series.toArray()).map((x) => [x.id, x])), n = new Map((await m.news.toArray()).map((x) => [x.id, x])); const fx = s.get('EURUSD');
-  const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= 5).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= 4).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
-  // Due prezzi ogni notizia: i segnali vengono prima, ma le notizie non aspettano la fine dell'elenco.
-  // I bilanci cambiano ogni tre mesi: bastano una volta al mese.
-  const b = new Map((await m.facts.toArray()).map((x) => [x.id, x])); const f = CATALOG.filter((a) => a.news && s.has(a.id) && age(b.get(a.id)?.at) >= 30).sort((x, y) => (b.get(x.id)?.at ?? '').localeCompare(b.get(y.id)?.at ?? '')).map((a) => ({ kind: 'facts' as const, a }));
-  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = []; while (p.length || w.length || f.length) mix.push(...p.splice(0, 2), ...f.splice(0, 1), ...w.splice(0, 1)); return [...(age(fx?.at) >= 3 ? [{ kind: 'fx' as const }] : []), ...mix];
+  const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= AGE.price).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= AGE.news).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
+  // Quattro prezzi ogni notizia: i segnali vengono prima, ma le notizie non aspettano la fine dell'elenco.
+  // I bilanci cambiano ogni tre mesi: bastano ogni due.
+  const b = new Map((await m.facts.toArray()).map((x) => [x.id, x])); const f = CATALOG.filter((a) => a.news && s.has(a.id) && age(b.get(a.id)?.at) >= AGE.facts).sort((x, y) => (b.get(x.id)?.at ?? '').localeCompare(b.get(y.id)?.at ?? '')).map((a) => ({ kind: 'facts' as const, a }));
+  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = []; while (p.length || w.length || f.length) mix.push(...p.splice(0, 4), ...f.splice(0, 1), ...w.splice(0, 1)); return [...(age(fx?.at) >= AGE.fx ? [{ kind: 'fx' as const }] : []), ...mix];
 }
 /** File unico delle notizie, sullo stesso indirizzo dell'app: la richiesta non contiene nulla e non passa da altri siti. */
 export async function news(m: MarketDB, force = false): Promise<Feed | null> {
