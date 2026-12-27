@@ -8,6 +8,7 @@ import { Pacs } from './Pacs';
 import { ChangeCard, Performance } from './Perf';
 import type { Feed } from '../core/feed';
 import type { Series } from '../core/market';
+import { PortMap, PriceChart, RiskCard, WatchBox } from './PortMap';
 import { Amt, Empty, Line, Meter, pct, Seg, Sheet, type View } from './kit';
 
 export interface OpSeed { name: string; date: string; cents: number; fee: number; qty?: number }
@@ -26,16 +27,18 @@ function Titles({ data, open }: View & { open: (r: Row) => void }) {
       <p className={f.gain < 0 ? 'down' : 'up'}><strong><Amt c={f.gain} sign /></strong> ({pct(cost ? (f.gain / cost) * 100 : 0, 2)}) su <Amt c={cost} /> di carico</p>{!f.exact && <p className="note">Tra <Amt c={f.low} /> e <Amt c={f.high} />.</p>}
       {data.finecoSeries.filter((x) => x.titles !== null).length > 1 && <Line name="Valore dei titoli" step points={data.finecoSeries.filter((x) => x.titles !== null).map((x) => ({ d: x.d, v: x.titles! }))} />}</section>
     {f.gap !== null && Math.abs(f.gap) > f.count && <p className="msg bad">Elenco incompleto: ai titoli salvati mancano <Amt c={f.gap} /> di guadagno. Pesi e analisi considerano la parte mancante come "non elencata".</p>}
+    <PortMap rows={rows} open={open} /><RiskCard data={data} />
     <section className="card"><h2>{rows.length} titoli</h2>{rows.map((r) => <div key={r.name} className="cat"><button className="mv" onClick={() => open(r)}><span className="grow">{r.name}<small>{r.cls}{r.sure ? '' : r.cls === NONE ? '' : ', proposta'}{r.qty ? `, ${r.qty} quote` : ''}</small></span><span className="right"><strong>{r.value === null ? 'non stimabile' : <>{r.exact ? '' : '≈ '}<Amt c={r.value} /></>}</strong><small className={r.gain < 0 ? 'down' : 'up'}><Amt c={r.gain} sign /></small></span></button><div className="weight"><Meter v={r.w} max={Math.max(...w)} /><small>{pct(r.w)}</small></div></div>)}{other > rows.length * 200 && <div className="row"><span>Titoli non elencati</span><strong><Amt c={other} /></strong></div>}</section>
     <section className="card"><h2>Concentrazione</h2><div className="row"><span>Il titolo più grande pesa</span><strong>{pct(w[0] ?? 0)}</strong></div><div className="row"><span>I primi tre pesano</span><strong>{pct(sum(w.slice(0, 3)))}</strong></div><div className="row"><span>Diversificazione effettiva<small>Come avere questo numero di posizioni tutte uguali</small></span><strong>{effective(w).toFixed(1).replace('.', ',')} su {rows.length}</strong></div><p className="note">Un ETF conta qui come un solo titolo. Per vedere dentro usa Analisi, Raggi X.</p></section>
     <section className="card"><h2>Contributo al guadagno</h2>{best.slice(0, 3).map((r) => <div className="row" key={r.name}><span>{r.name}</span><strong className={r.gain < 0 ? 'down' : 'up'}><Amt c={r.gain} sign /></strong></div>)}{best.length > 3 && best.at(-1)!.gain < 0 && <div className="row"><span>{best.at(-1)!.name}</span><strong className="down"><Amt c={best.at(-1)!.gain} /></strong></div>}</section>
     <section className="card"><h2>Costo degli ETF</h2>{ter.covered > 0 ? <><div className="big"><Amt c={ter.year} /></div><p className="note">All'anno, già trattenuto nel prezzo. Calcolato sul {pct(ter.covered, 0)} del portafoglio di cui hai scritto il TER.</p></> : <p>Tocca un ETF e scrivi il suo TER, che trovi nella scheda del prodotto. L'app non lo inventa.</p>}</section></>;
 }
-function TitleSheet({ db, data, refresh, r, close }: View & { r: Row; close: () => void }) {
+function TitleSheet({ db, data, refresh, r, close, series }: View & { r: Row; close: () => void; series: Series[] }) {
   const [cls, setCls] = useState(r.cls); const [ter, setTer] = useState(r.ter === undefined ? '' : String(r.ter).replace('.', ',')); const [err, setErr] = useState(''); const p = data.positions.get(r.name);
   const save = async () => { const n = ter.trim() ? Number(ter.replace(',', '.').replace('%', '')) : undefined; if (n !== undefined && !(n >= 0 && n < 10)) { setErr('Il TER si scrive come 0,22'); return; } await saveInstrument(db, { name: r.name, cls: cls === NONE ? undefined : cls, ter: n }); await refresh(); close(); };
   const hist = data.snapshots.map((s) => ({ d: s.date, a: s.account, h: s.holdings.find((h) => h.name === r.name) })).filter((x) => x.h);
   return <Sheet title={r.name} close={close}><div className="big">{r.value === null ? 'Non stimabile' : <Amt c={r.value} />}</div><p className="note">{r.exact ? 'Valore letto da Fineco' : 'Valore ricavato da guadagno e percentuale'}. Peso {pct(r.w)}.{r.pmc ? ` Prezzo medio Fineco ${r.pmc}.` : ''}</p>
+    <PriceChart name={r.name} series={series} /><WatchBox db={db} data={data} refresh={refresh} r={r} />
     <label className="field">Classe<select id="classe" value={cls} onChange={(e) => setCls(e.target.value)}>{[...new Set([NONE, ...CLASSES])].map((c) => <option key={c}>{c}</option>)}</select></label>{!r.sure && r.cls !== NONE && <p className="note">Proposta dal nome: salva per confermarla.</p>}
     <label className="field">TER annuo %<input id="ter" inputMode="decimal" placeholder="0,22" value={ter} onChange={(e) => setTer(e.target.value)} /></label>{err && <p className="msg bad">{err}</p>}<button onClick={save}>Salva</button>
     {p && <><h3>Dalle tue operazioni</h3><div className="row"><span>Quote</span><strong>{p.qty.toLocaleString('it-IT')}</strong></div><div className="row"><span>Realizzato</span><strong><Amt c={p.realised} /></strong></div><div className="row"><span>Dividendi e cedole</span><strong><Amt c={p.dividends} /></strong></div></>}

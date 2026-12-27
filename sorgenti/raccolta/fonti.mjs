@@ -356,11 +356,12 @@ async function main() {
 		code,
 		n
 	});
-	const fx = await get("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=" + (now.getUTCFullYear() - 3) + "-01-01&format=csvdata");
+	const fx = await get("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2012-01-01&format=csvdata");
 	const rows = fx.text.split(/\r?\n/);
 	const h = (rows[0] ?? "").split(",");
 	const di = h.indexOf("TIME_PERIOD"), vi = h.indexOf("OBS_VALUE");
-	const usd = di < 0 || vi < 0 ? [] : rows.slice(1).map((r) => r.split(",")).filter((r) => /^\d{4}-\d\d-\d\d$/.test(r[di]) && Number(r[vi]) > 0).map((r) => [r[di], Number(r[vi])]);
+	const recent = `${now.getUTCFullYear() - 3}-01-01`;
+	const usd = di < 0 || vi < 0 ? [] : rows.slice(1).map((r) => r.split(",")).filter((r) => /^\d{4}-\d\d-\d\d$/.test(r[di]) && Number(r[vi]) > 0).map((r) => [r[di], Number(r[vi])]).filter(([d], i, a) => d >= recent || !a[i + 1] || new Date(d).getUTCDay() === 5);
 	sources.push({
 		id: "cambi",
 		name: "BCE, cambio euro dollaro",

@@ -1,20 +1,23 @@
 import { useState } from 'react';
 import type { Item } from '../core/categories';
-import { day, today } from '../core/money';
+import { day, euro, today } from '../core/money';
 import { waiting, type Waiting } from '../core/review';
 import { ownKey } from '../core/reconcile';
 import { decide, saveOverride, saveRule, saveSetting } from '../core/store';
-import { Amt, Sheet, type View } from './kit';
+import { trip } from '../core/trips';
+import { tripsOf } from './Trips';
+import { CatIcon, Amt, Sheet, type View } from './kit';
 
 export const waitsOf = (d: View['data']) => (d.settings.get('attesi') as Waiting | undefined) ?? {};
 export const waitingOf = (d: View['data']) => waiting(waitsOf(d), d.items, today());
-export function MoveRow({ i, data, open }: { i: Item; data: View['data']; open: (i: Item) => void }) {
+export function MoveRow({ i, data, open, bare }: { i: Item; data: View['data']; open: (i: Item) => void; bare?: boolean }) {
   const c = data.cats.find((x) => x.id === i.cat);
-  return <button className="mv" onClick={() => open(i)}><i className="pin" style={{ background: c?.color }} /><span className="grow">{i.label}<small>{day(i.date)}, {c?.name}{i.booked ? '' : ', in attesa'}{i.refundOf ? ', rimborso' : ''}{i.note ? `, ${i.note}` : ''}</small></span><strong className={i.cents > 0 ? 'up' : ''}><Amt c={i.cents} /></strong></button>;
+  return <button className="mv" onClick={() => open(i)}><CatIcon c={c} /><span className="grow">{i.label}<small>{bare ? '' : day(i.date) + ', '}{c?.name}{i.booked ? '' : ', in attesa'}{i.refundOf ? ', rimborso' : ''}{i.note ? `, ${i.note}` : ''}</small></span><strong className={i.cents > 0 ? 'up' : ''}><Amt c={i.cents} /></strong></button>;
 }
 export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; close: () => void }) {
   const [cat, setCat] = useState(i.cat); const [note, setNote] = useState(i.note ?? '');
   const same = data.items.filter((x) => x.shop === i.shop && x.kind === i.kind);
+  const trips = tripsOf(data).slice(0, 6).map((t) => ({ t, inside: trip(t, [i], data.cats, data.rec, today()).items.length > 0 }));
   const src = i.refundOf ? data.items.find((x) => x.key === i.refundOf) : undefined;
   const run = async (f: () => Promise<unknown>) => { await f(); await refresh(); close(); };
   const by = { te: 'Scelta da te', regola: 'Da una tua regola', appresa: 'Appresa dalle tue correzioni', banca: 'Dalla categoria della banca', nome: 'Riconosciuta dal nome', fissa: 'Importo fisso ogni mese: trattato come abbonamento', nessuna: 'Nessuna corrispondenza: da scegliere' }[i.by];
@@ -29,6 +32,8 @@ export function MoveSheet({ db, data, refresh, i, close }: View & { i: Item; clo
       {i.inner && <button className="plain" onClick={() => run(async () => { for (const x of same) { if (x.over?.to) await saveOverride(db, { key: x.key, to: undefined }); if (data.outcome.own.has(x.key)) await decide(db, ownKey(x), null); } await saveRule(db, 't:' + i.shop, null); })}>Non è un trasferimento interno</button>}</div>}
     {src && <div className="stack"><p>Rimborso di {src.label} del {day(src.date)}.</p><button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, refundOf: undefined, notRefund: true }))}>Scollega</button></div>}
     {i.cents < 0 && !i.inner && <button className="plain" id="attendi" onClick={() => run(async () => { const w = { ...waitsOf(data) }; if (w[i.key]) delete w[i.key]; else w[i.key] = { at: new Date().toISOString(), cents: -i.cents }; await saveSetting(db, 'attesi', w); })}>{waitsOf(data)[i.key] ? 'Non aspetto più il rimborso' : 'Aspetto un rimborso'}</button>}
+    {i.cents < 0 && !i.inner && !waitsOf(data)[i.key] && <label className="field">Dividi con altri<select id="dividi" value="" onChange={(e) => { const n = Number(e.target.value); if (n > 1) void run(() => saveSetting(db, 'attesi', { ...waitsOf(data), [i.key]: { at: new Date().toISOString(), cents: Math.round((-i.cents * (n - 1)) / n) } })); }}><option value="">Non divisa</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{`In ${n}: ti spettano ${euro(Math.round((-i.cents * (n - 1)) / n))}`}</option>)}</select></label>}
+    {trips.length > 0 && i.cents < 0 && !i.inner && <div className="chips">{trips.map(({ t, inside }) => <button key={t.id} aria-pressed={inside} onClick={() => run(() => saveSetting(db, 'eventi', tripsOf(data).map((x) => (x.id !== t.id ? x : inside ? { ...x, add: (x.add ?? []).filter((k) => k !== i.key), skip: [...(x.skip ?? []), i.key] } : { ...x, skip: (x.skip ?? []).filter((k) => k !== i.key), add: [...(x.add ?? []), i.key] }))))}>{inside ? 'Togli da ' : 'Aggiungi a '}{t.name}</button>)}</div>}
     <label className="field">Nota<input value={note} onChange={(e) => setNote(e.target.value)} /></label>{note !== (i.note ?? '') && <button className="second" onClick={() => run(() => saveOverride(db, { key: i.key, note: note.trim() || undefined }))}>Salva la nota</button>}
     <p className="note">Riga {i.row} del file originale. {same.length} movimenti con questo esercente.{data.outcome.fees.has(i.key) ? ' Commissione collegata al pagamento dallo stesso codice della banca.' : ''}</p>
   </Sheet>;

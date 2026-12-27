@@ -4,6 +4,8 @@ import { pacsOf } from './Pacs';
 import { useState } from 'react';
 import { gap } from '../core/propose';
 import { factsFor } from '../core/catalog';
+import { Backtest } from './Backtest';
+import type { Mkt } from './Market';
 import { WhatIf } from './WhatIf';
 import { freedom } from '../core/review';
 import { cashOf } from './Forecast';
@@ -18,10 +20,10 @@ import { drop, saveComposition, saveGoal, saveSetting } from '../core/store';
 import { Amt, Empty, Meter, pct, Seg, Sheet, type View } from './kit';
 
 type Tab = 'peso' | 'raggi' | 'simula' | 'futuro';
-export function Analysis(v: View) {
+export function Analysis(v: View & { m: Mkt; go: (t: string) => void }) {
   const [tab, setTab] = useState<Tab>('peso'); const no = !v.data.folio;
   return <><h1>Analisi</h1><Seg label="Sezione" value={tab} onChange={setTab} options={{ peso: 'Equilibrio', raggi: 'Raggi X', simula: 'Simula', futuro: 'Futuro' }} />
-    {no && tab !== 'futuro' ? <Empty title="Servono i titoli"><p>Importa gli screenshot di Fineco per usare questa sezione.</p></Empty> : tab === 'peso' ? <Balance {...v} /> : tab === 'raggi' ? <Rays {...v} /> : tab === 'simula' ? <Simulate {...v} /> : <Future {...v} />}
+    {no && tab !== 'futuro' ? <Empty title="Servono i titoli"><p>Importa gli screenshot di Fineco per usare questa sezione.</p></Empty> : tab === 'peso' ? <Balance {...v} /> : tab === 'raggi' ? <Rays {...v} /> : tab === 'simula' ? <><Simulate {...v} /><Backtest {...v} /></> : <Future {...v} />}
     <p className="note">Calcoli sui tuoi dati e sulle tue regole. Non è consulenza finanziaria.</p></>;
 }
 const useTargets = (data: View['data']) => (data.settings.get('targets') as Record<string, number> | undefined) ?? {};

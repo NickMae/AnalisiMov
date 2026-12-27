@@ -11,6 +11,7 @@ import { coupons, expected, market } from '../core/review';
 import type { Series } from '../core/market';
 import type { Data } from './useData';
 
+export const soonOf = (data: Data) => { const alias = aliasOf(data); const owned = (n: string) => { const l = linkOf(n, alias, data.holdings.rows); return !!l && data.holdings.rows.some((r) => r.name === l); }; return expected(coupons(data.moves), owned, today()); };
 const next = (d: string) => new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10);
 /** Un "conto titoli" per ogni conto con fotografie. I movimenti servono solo qui: patrimonio e saldi non li usano. */
 export function sleeves(d: Data): Sleeve[] {
@@ -27,7 +28,7 @@ export function measure(d: Data, feed: Feed | null, lastOnly = false): Total | n
 }
 const tone = (c: number) => (c < 0 ? 'down' : c > 0 ? 'up' : ''); const Row = ({ l, s, c, plain }: { l: string; s?: string; c: number; plain?: boolean }) => <div className="row"><span>{l}{s && <small>{s}</small>}</span><strong className={plain ? '' : tone(c)}><Amt c={c} sign={!plain} /></strong></div>;
 export function Performance({ data, feed, series, go }: { data: Data; feed: Feed | null; series: Series[]; go: (t: string) => void }) {
-  const alias = aliasOf(data); const paid = coupons(data.moves); const owned = (n: string) => { const l = linkOf(n, alias, data.holdings.rows); return !!l && data.holdings.rows.some((r) => r.name === l); }; const soon = expected(paid, owned, today()); const world = series.find((s) => s.id === 'mondo-em'); const fx = fxOf(feed);
+  const paid = coupons(data.moves); const soon = soonOf(data); const world = series.find((s) => s.id === 'mondo-em'); const fx = fxOf(feed);
   const t = measure(data, feed); const dates = [...new Set(data.snapshots.map((s) => s.date))].sort(); const f = data.folio; const real = data.moves.filter((m) => m.booked && (m.kind === 'dividendo' || m.kind === 'ritenuta')); const costs = -sum(data.moves.filter((m) => m.booked && m.kind === 'costo').map((m) => m.cents));
   return <>{!t ? <Empty title="Serve un secondo valore"><p>Il rendimento nel tempo si misura tra due valori dei titoli in date diverse. {dates.length ? `Il primo è del ${day(dates[0])}.` : ''} Aggiungi un nuovo screenshot una volta al mese, meglio se insieme ai movimenti Fineco.</p></Empty> : <>
       {t.ok.length > 0 && <section className="card" id="resa"><small>Titoli, dal {day(t.from)} al {day(t.to)}</small><div className={'big ' + tone(t.result)}><Amt c={t.result} sign /></div><p className="note">Risultato economico del periodo, dividendi netti compresi. I versamenti non contano come guadagno.</p>

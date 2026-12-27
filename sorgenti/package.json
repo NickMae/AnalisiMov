@@ -1,6 +1,6 @@
 {
   "name": "finanze-prova-tecnica",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Prova tecnica: PWA locale, IndexedDB, lettura Excel, backup cifrato",
   "scripts": {
     "typecheck": "tsc --noEmit",
