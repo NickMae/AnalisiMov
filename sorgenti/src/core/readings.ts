@@ -23,10 +23,12 @@ export function parseIntesaList(text: string): ReadRow[] {
   const out: ReadRow[] = []; let d: string | null = null, words: string[] = [], a: ReturnType<typeof amount> = null, booked = true;
   for (const raw of text.split(/\n/)) {
     const s = raw.replace(/\s+/g, ' ').trim(); if (!s) continue; const h = /^(\d{2})\.(\d{2})\.(20\d{2})\b(.*)$/.exec(s);
+    // Riga intera ma conto o carta non riconosciuti: non si butta, si chiede di chi e'.
+    if (h && d && a) { const title = words.filter((w) => /[a-zà-ù]{3,}/i.test(w))[0]; out.push({ k: 0, date: d, cents: a.cents, title: title ?? 'Movimento', booked, account: null, ...(a.sign ? {} : { ask: 'Entrata o uscita?' }) }); }
     if (h) { d = iso(h[1], h[2], h[3]); words = []; a = null; booked = !/non contab/i.test(h[4]); continue; } if (!d) continue;
     if (/^non contab/i.test(s)) { booked = false; continue; }
-    const acc = /^(conto|carta)\s+([\dxX*. ]{2,}\/\s*[\dxX*]{4,}|[\dxX*. ]*\d{4})$/i.exec(s);
-    if (acc) { { const title = words.filter((w) => /[a-zà-ù]{3,}/i.test(w)).join(' ').trim(); out.push({ k: 0, date: d, cents: a?.cents ?? 0, title: title || 'Movimento', booked, account: `${acc[1][0].toUpperCase()}${acc[1].slice(1).toLowerCase()} ${acc[2].replace(/\s+/g, '')}`, ...(!a ? { ask: 'Importo non letto' } : title ? a.sign ? {} : { ask: 'Entrata o uscita?' } : { ask: 'Descrizione non letta' }) }); } d = null; continue; }
+    const acc = /^(conto|carta)\s+([\dxX*. ]{2,}\/\s*[\dxX*]{4,}|[\dxX*. ]*\d{4}|(?:prepagat\S*|ricaricabil\S*|superflash|flash|n\.?)[\sa-z]{0,20}[\dxX*. /]*\d{4})$/i.exec(s);
+    if (acc) { { const title = words.filter((w) => /[a-zà-ù]{3,}/i.test(w)).join(' ').trim(); out.push({ k: 0, date: d, cents: a?.cents ?? 0, title: title || 'Movimento', booked, account: `${acc[1][0].toUpperCase()}${acc[1].slice(1).toLowerCase()} ${acc[2].replace(/^[^\dxX*]+/, '').replace(/\s+/g, '')}`, ...(!a ? { ask: 'Importo non letto' } : title ? a.sign ? {} : { ask: 'Entrata o uscita?' } : { ask: 'Descrizione non letta' }) }); } d = null; continue; }
     const v = amount(s); if (v) { a = v; continue; } words.push(s);
   }
   return out;
