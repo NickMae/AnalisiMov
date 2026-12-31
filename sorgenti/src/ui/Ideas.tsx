@@ -8,7 +8,7 @@ import { day, euro, today } from '../core/money';
 import { saveSetting } from '../core/store';
 import { CanI } from './Cover';
 import { Buy } from './Buy';
-import { Compass, Outlook } from './Compass';
+import { Compass, Logic, Outlook } from './Compass';
 import { BasisLine, pct, Seg, Sheet, type View } from './kit';
 import { radarOf, ReadNow, type Mkt } from './Market';
 import { adviceInput } from './Tips';
@@ -23,6 +23,7 @@ export function Ideas({ db, data, refresh, m, go }: View & { m: Mkt; go: (t: str
     <Buy db={db} data={data} refresh={refresh} span={span} />
     <details className="group" id="altre-idee"><summary>Altre idee, bussola e dati</summary><div className="stack"><p className="lead">Cose che non hai, ordinate per quanto servirebbero al tuo portafoglio.</p>
     {on && <section className="card" id="lettura"><h2>Dati dalla rete</h2><p>Aziende valutabili: <strong>{s.ready} su {CATALOG.filter((a) => a.news).length}</strong>.{s.ready < 60 ? ' Prima leggo tutti i prezzi, poi i bilanci di chi supera il primo esame.' : ''}</p>{s.passed.length + s.failed > 0 && <details data-esame><summary>Primo esame, solo prezzo: {s.passed.length} su {s.passed.length + s.failed}</summary><p>Passa chi sta sopra la media di 40 settimane, ha l’ultimo anno positivo e non è già salito troppo. Dalla più calma alla più agitata: {s.passed.join(', ') || 'nessuna'}.</p><p className="note">Non è un invito a comprare: manca ancora il bilancio.</p></details>}<ReadNow m={m} /></section>}
+    {m.feed?.long && <Logic l={m.feed.long} />}
     {on && <Compass db={db} data={data} refresh={refresh} cards={rd.mine.concat(rd.free)} />}
     {!rows.length && <p className="msg">Senza i tuoi titoli non so cosa ti manca: importali da Fineco per idee più precise.</p>}
     <h2>Fondi per un PAC</h2>{top.length > 1 && <Order on={F.ranked} />}{top.map((i) => <Tile key={i.id} i={i} same={F.peers.get(i.id)} />)}{!top.length && <p className="msg">Nessun fondo supera il voto minimo di 60: per questa durata non ti manca nulla di importante.</p>}{rest.length > 0 && <details className="card"><summary>{rest.length === 1 ? 'Un altro fondo' : `Altri ${rest.length} fondi`}</summary>{rest.map((i) => <Tile key={i.id} i={i} />)}</details>}<Outs l={f.out} />

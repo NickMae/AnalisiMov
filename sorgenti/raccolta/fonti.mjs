@@ -91,13 +91,28 @@ const one = (t, name, match, ...syms) => ({
 	syms: syms.length ? syms : [us(t)],
 	news: t
 });
-const CATALOG = [
+/** Fondi ampi, uguali per chiunque. */
+const BROAD = [
 	etf("mondo-em", "Mondo, FTSE All-World", G, /ftse all-?world/i, eu("VWCE.DEX"), like("VT")),
-	etf("mondo", "Mondo sviluppato, MSCI World", G, /msci world(?!.*(small|info|health|energy))/i, eu("EUNL.DEX"), like("URTH")),
+	etf("mondo", "Mondo sviluppato, MSCI World", G, /msci world(?!.*(small|info|health|energy|min))/i, eu("EUNL.DEX"), like("URTH")),
+	etf("piccole-mondo", "Piccole aziende del mondo", A, /world small cap/i, eu("IUSN.DEX"), like("VSS")),
+	etf("stabile", "Azioni mondiali a bassa oscillazione", G, /min(imum)? vol/i, eu("IQQ0.DEX"), like("ACWV")),
+	etf("obblig-mondo", "Obbligazioni globali coperte in euro", B, /global agg/i, eu("EUNA.DEX"), like("BNDX")),
+	etf("inflazione", "Titoli di Stato euro legati all’inflazione", B, /inflation/i, eu("IBCI.DEX")),
+	etf("monetario", "Mercato monetario in euro", "Liquidità", /overnight|money market/i, eu("XEON.DEX")),
 	etf("emergenti", "Mercati emergenti, MSCI EM", E, /msci em(erging)?\b/i, eu("IQQE.DEX"), like("EEM")),
-	etf("usa", "Stati Uniti, S&P 500", A, /s&p ?500(?!.*(tech|health|energy))/i, eu("SXR8.DEX"), like("IVV")),
+	etf("usa", "Stati Uniti, S&P 500", A, /s&p ?500(?!.*(tech|health|energy))/i, eu("SXR8.DEX"), like("IVV"))
+];
+/** Un fondo per ogni tema diffuso, in ordine alfabetico. */
+const THEMES = [
+	etf("acqua", "Acqua", A, /\bwater\b/i, like("PHO")),
+	etf("chip", "Semiconduttori", A, /semicond/i, like("SOXX")),
+	etf("ciber", "Sicurezza informatica", A, /cyber/i, like("CIBR")),
+	etf("dividendi", "Azioni ad alto dividendo", A, /high dividend/i, like("VYM")),
+	etf("pulita", "Energia pulita", A, /clean energy/i, like("ICLN")),
+	etf("robot", "Robotica", A, /robot/i, like("BOTZ")),
 	etf("nasdaq", "Nasdaq 100", A, /nasdaq/i, eu("SXRV.DEX"), like("QQQ")),
-	etf("europa", "Europa, STOXX 600", A, /stoxx europe 600(?!.*(health|bank|tech|oil))/i, eu("EXSA.DEX"), like("VGK")),
+	etf("europa", "Europa, STOXX 600", A, /(stoxx europe 600|msci europe)(?!.*(health|bank|tech|oil|small|energy))/i, eu("EXSA.DEX"), like("VGK")),
 	etf("difesa", "Difesa", A, /defen[cs]e/i, eu("DFEN.DEX"), like("ITA")),
 	etf("quantum", "Calcolo quantistico", A, /quantum computing ucits/i, like("QTUM")),
 	etf("salute-eu", "Salute Europa", A, /europe 600 health/i, likeEu("EXV4.DEX"), like("IXJ")),
@@ -107,7 +122,10 @@ const CATALOG = [
 	etf("oro", "Oro", M, /\bgold\b/i, eu("4GLD.DEX"), like("GLD")),
 	etf("gov-eur", "Titoli di Stato euro", B, /euro? gov/i, eu("EUNH.DEX"), like("BWX")),
 	etf("gov-usa", "Titoli di Stato USA 7-10 anni", B, /treasury.*7-10/i, like("IEF")),
-	etf("gov-breve", "Titoli di Stato USA a breve", B, /treasury.*(0-1|1-3)/i, like("SHY")),
+	etf("gov-breve", "Titoli di Stato USA a breve", B, /treasury.*(0-1|1-3)/i, like("SHY"))
+];
+/** Grandi aziende di ogni settore piu' gruppi di aziende piccole per tema (spazio, nucleare, quantistico, genetica, auto elettriche). Nessuna e' trattata in modo speciale. */
+const STOCKS = [
 	one("ABT", "Abbott", /abbott/i),
 	one("SNY", "Sanofi", /sanofi/i, eu("SAN.PAR"), like("SNY")),
 	one("QBTS", "D-Wave Quantum", /d-?wave/i),
@@ -136,8 +154,110 @@ const CATALOG = [
 	one("XOM", "Exxon Mobil", /exxon/i),
 	one("E", "Eni", /^eni\b/i, like("E")),
 	one("RACE", "Ferrari", /ferrari/i, like("RACE")),
-	one("STLA", "Stellantis", /stellantis/i, like("STLA"))
+	one("STLA", "Stellantis", /stellantis/i, like("STLA")),
+	one("AVGO", "Broadcom", /broadcom/i),
+	one("ORCL", "Oracle", /^oracle/i),
+	one("CRM", "Salesforce", /salesforce/i),
+	one("AMD", "AMD", /^amd|advanced micro/i),
+	one("ADBE", "Adobe", /^adobe/i),
+	one("QCOM", "Qualcomm", /qualcomm/i),
+	one("INTC", "Intel", /^intel\b/i),
+	one("SAP", "SAP", /^sap\b/i),
+	one("CSCO", "Cisco", /^cisco/i),
+	one("PLTR", "Palantir", /palantir/i),
+	one("SOUN", "SoundHound AI", /soundhound/i),
+	one("QUBT", "Quantum Computing Inc.", /quantum computing inc/i),
+	one("NFLX", "Netflix", /^netflix/i),
+	one("DIS", "Walt Disney", /walt disney/i),
+	one("T", "AT&T", /^at&t/i),
+	one("VZ", "Verizon", /verizon/i),
+	one("BAC", "Bank of America", /bank of america/i),
+	one("MA", "Mastercard", /mastercard/i),
+	one("GS", "Goldman Sachs", /goldman sachs/i),
+	one("BLK", "BlackRock", /^blackrock/i),
+	one("HSBC", "HSBC", /^hsbc/i),
+	one("COIN", "Coinbase", /coinbase/i),
+	one("UNH", "UnitedHealth", /unitedhealth/i),
+	one("ABBV", "AbbVie", /abbvie/i),
+	one("AMGN", "Amgen", /amgen/i),
+	one("AZN", "AstraZeneca", /astrazeneca/i),
+	one("NVS", "Novartis", /novartis/i),
+	one("GSK", "GSK", /^gsk/i),
+	one("CRSP", "CRISPR Therapeutics", /crispr/i),
+	one("BEAM", "Beam Therapeutics", /beam thera/i),
+	one("TSLA", "Tesla", /^tesla/i),
+	one("HD", "Home Depot", /home depot/i),
+	one("MCD", "McDonald’s", /mcdonald/i),
+	one("NKE", "Nike", /^nike/i),
+	one("TM", "Toyota", /^toyota/i),
+	one("RIVN", "Rivian", /rivian/i),
+	one("NIO", "NIO", /^nio\b/i),
+	one("WMT", "Walmart", /walmart/i),
+	one("COST", "Costco", /costco/i),
+	one("PEP", "PepsiCo", /pepsico/i),
+	one("UL", "Unilever", /unilever/i),
+	one("CVX", "Chevron", /chevron/i),
+	one("SHEL", "Shell", /^shell/i),
+	one("TTE", "TotalEnergies", /totalenergies/i),
+	one("CCJ", "Cameco", /cameco/i),
+	one("OKLO", "Oklo", /^oklo/i),
+	one("SMR", "NuScale Power", /nuscale/i),
+	one("NEE", "NextEra Energy", /nextera/i),
+	one("GE", "GE Aerospace", /^ge aerospace|general electric/i),
+	one("CAT", "Caterpillar", /caterpillar/i),
+	one("BA", "Boeing", /^boeing/i),
+	one("HON", "Honeywell", /honeywell/i),
+	one("RKLB", "Rocket Lab", /rocket lab/i),
+	one("ASTS", "AST SpaceMobile", /ast spacemobile/i),
+	one("PLUG", "Plug Power", /plug power/i),
+	one("BE", "Bloom Energy", /bloom energy/i),
+	one("ENPH", "Enphase Energy", /enphase/i),
+	one("LIN", "Linde", /^linde/i),
+	one("RIO", "Rio Tinto", /rio tinto/i)
 ];
+const az = (l) => [...l].sort((a, b) => a.id < b.id ? -1 : 1);
+const CATALOG = [
+	...BROAD,
+	...az(THEMES),
+	...az(STOCKS)
+];
+// src/core/long.ts
+/** Legge il file mensile. Null se le colonne cambiano o i valori non sono credibili: meglio niente che un numero sbagliato. */
+function parseLong(csv) {
+	const rows = csv.trim().split(/\r?\n/).map((r) => r.split(","));
+	const h = rows[0] ?? [];
+	const [d, p, v, c] = [
+		"Date",
+		"SP500",
+		"Dividend",
+		"PE10"
+	].map((k) => h.indexOf(k));
+	if ([
+		d,
+		p,
+		v,
+		c
+	].some((k) => k < 0)) return null;
+	const pe = rows.slice(1).map((r) => ({
+		d: r[d],
+		x: Number(r[c])
+	})).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.d) && r.x > 0);
+	const last = pe.at(-1);
+	const div = [...rows.slice(1)].reverse().find((r) => Number(r[v]) > 0 && Number(r[p]) > 0);
+	if (!last || !div || pe.length < 1200) return null;
+	const now = Number(rows.find((r) => r[d] === last.d)[p]);
+	const l = {
+		d: last.d,
+		cape: last.x,
+		dy: Number(div[v]) / now,
+		rank: pe.filter((r) => r.x < last.x).length / pe.length
+	};
+	return isLong(l) ? l : null;
+}
+const isLong = (o) => {
+	const l = o;
+	return !!l && /^\d{4}-\d{2}-\d{2}$/.test(l.d) && l.cape > 3 && l.cape < 100 && l.dy > 0 && l.dy < .2 && l.rank >= 0 && l.rank <= 1;
+};
 // src/core/feed.ts
 /** Nomi cercati nei titoli. Prudenti: "Visa" da sola indicherebbe anche i visti d'ingresso. */
 const WORDS = {
@@ -169,7 +289,66 @@ const WORDS = {
 	XOM: /\bExxon ?Mobil\b/i,
 	E: /\bEni\b/,
 	RACE: /\bFerrari\b/,
-	STLA: /\bStellantis\b/
+	STLA: /\bStellantis\b/,
+	AVGO: /\bBroadcom\b/,
+	ORCL: /\bOracle (announces|reports|Corp|to)\b/,
+	CRM: /\bSalesforce\b/,
+	AMD: /\bAMD\b/,
+	ADBE: /\bAdobe\b/,
+	QCOM: /\bQualcomm\b/,
+	INTC: /\bIntel (Corp|announces|reports|to)\b/,
+	SAP: /\bSAP SE\b/,
+	CSCO: /\bCisco\b/,
+	PLTR: /\bPalantir\b/,
+	SOUN: /\bSoundHound AI\b/,
+	QUBT: /\bQuantum Computing Inc\b/,
+	NFLX: /\bNetflix\b/,
+	DIS: /\bWalt Disney Company\b/,
+	T: /\bAT&T\b/,
+	VZ: /\bVerizon\b/,
+	BAC: /\bBank of America\b/,
+	MA: /\bMastercard\b/,
+	GS: /\bGoldman Sachs\b/,
+	BLK: /\bBlackRock\b/,
+	HSBC: /\bHSBC\b/,
+	COIN: /\bCoinbase\b/,
+	UNH: /\bUnitedHealth\b/,
+	ABBV: /\bAbbVie\b/,
+	AMGN: /\bAmgen\b/,
+	AZN: /\bAstraZeneca\b/,
+	NVS: /\bNovartis\b/,
+	GSK: /\bGSK\b/,
+	CRSP: /\bCRISPR Therapeutics\b/,
+	BEAM: /\bBeam Therapeutics\b/,
+	TSLA: /\bTesla\b/,
+	HD: /\bHome Depot\b/,
+	MCD: /\bMcDonald['’]s\b/,
+	NKE: /\bNIKE, Inc\b/,
+	TM: /\bToyota Motor\b/,
+	RIVN: /\bRivian\b/,
+	NIO: /\bNIO Inc\b/,
+	WMT: /\bWalmart\b/,
+	COST: /\bCostco Wholesale\b/,
+	PEP: /\bPepsiCo\b/,
+	UL: /\bUnilever\b/,
+	CVX: /\bChevron\b/,
+	SHEL: /\bShell plc\b/,
+	TTE: /\bTotalEnergies\b/,
+	CCJ: /\bCameco\b/,
+	OKLO: /\bOklo\b/,
+	SMR: /\bNuScale Power\b/,
+	NEE: /\bNextEra Energy\b/,
+	GE: /\bGE Aerospace\b/,
+	CAT: /\bCaterpillar\b/,
+	BA: /\bBoeing\b/,
+	HON: /\bHoneywell\b/,
+	RKLB: /\bRocket Lab\b/,
+	ASTS: /\bAST SpaceMobile\b/,
+	PLUG: /\bPlug Power\b/,
+	BE: /\bBloom Energy\b/,
+	ENPH: /\bEnphase Energy\b/,
+	LIN: /\bLinde plc\b/,
+	RIO: /\bRio Tinto\b/
 };
 const mentions = (t) => CATALOG.filter((a) => WORDS[a.id]?.test(t)).map((a) => a.id);
 // scripts/fonti.ts
@@ -242,6 +421,7 @@ const LIST = [
 	au("sec", "SEC, comunicati", "https://www.sec.gov/news/pressreleases.rss"),
 	au("difesa", "Dipartimento della Difesa USA, contratti", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10")
 ];
+LIST.sort((a, b) => a.name.localeCompare(b.name));
 const DENIED = [
 	[
 		"no-sec",
@@ -371,6 +551,16 @@ async function main() {
 		n: usd.length
 	});
 	sources.push(...DENIED);
+	const sh = await get("https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv");
+	const long = parseLong(sh.text) ?? old?.long;
+	sources.push({
+		id: "shiller",
+		name: "Prezzo del mercato americano, serie di Robert Shiller",
+		kind: "autorita",
+		state: state(sh.code, long ? 1 : 0),
+		code: sh.code,
+		n: long ? 1 : 0
+	});
 	if (!sources.some((s) => s.state === "ok")) throw new Error("Nessuna fonte leggibile: tengo il file precedente");
 	const ids = new Set(sources.map((s) => s.id));
 	const min = (/* @__PURE__ */ new Date(now.getTime() - KEEP * 864e5)).toISOString().slice(0, 10), max = now.toISOString().slice(0, 10);
@@ -381,7 +571,8 @@ async function main() {
 		at: now.toISOString(),
 		sources,
 		items: [...all.values()].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 2500),
-		usd: usd.length ? usd : old?.usd ?? []
+		usd: usd.length ? usd : old?.usd ?? [],
+		...long ? { long } : {}
 	};
 	writeFileSync(out, JSON.stringify(f));
 	console.log(`${f.items.length} notizie, ${f.usd.length} cambi`);

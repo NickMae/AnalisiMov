@@ -1,4 +1,5 @@
 import { CATALOG } from './catalog';
+import { isLong, type Long } from './long';
 
 /**
  * Notizie raccolte ogni sei ore da fonti ufficiali e pubblicate in un unico file, uguale per chiunque apra l'app. Il telefono scarica sempre il file
@@ -7,7 +8,7 @@ import { CATALOG } from './catalog';
 export type Kind = 'azienda' | 'autorita' | 'comunicati';
 export interface Source { id: string; name: string; kind: Kind; state: 'ok' | 'negato' | 'errore' | 'vuota'; code: number; n: number }
 export interface Item1 { t: string; u: string; s: string; d: string; a: string[] }
-export interface Feed { v: 1; at: string; sources: Source[]; items: Item1[]; usd: [string, number][] }
+export interface Feed { v: 1; at: string; sources: Source[]; items: Item1[]; usd: [string, number][]; long?: Long }
 
 /** Nomi cercati nei titoli. Prudenti: "Visa" da sola indicherebbe anche i visti d'ingresso. */
 const WORDS: Record<string, RegExp> = { ABT: /\bAbbott\b(?! Elementary)/, SNY: /\bSanofi\b/, QBTS: /\bD-Wave\b|\bQBTS\b/, IONQ: /\bIonQ\b/, RGTI: /\bRigetti\b|\bRGTI\b/, IBM: /\bIBM\b/, AAPL: /\bApple (Inc|reports|announces|introduces|unveils)\b|\bAAPL\b/, MSFT: /\bMicrosoft\b/, NVDA: /\bNVIDIA\b|\bNvidia\b/, GOOGL: /\bAlphabet\b|\bGoogle\b/, AMZN: /\bAmazon(\.com| Web| announces|\b(?= to\b))/, META: /\bMeta Platforms\b/, TSM: /\bTSMC\b/, ASML: /\bASML\b/, JNJ: /\bJohnson & Johnson\b/, PFE: /\bPfizer\b/, MRK: /\bMerck\b(?!,? KGaA)/, NVO: /\bNovo Nordisk\b/, LLY: /\bEli Lilly\b|\bLilly('s|’s)?\b/, LMT: /\bLockheed Martin\b/, RTX: /\bRTX\b|\bRaytheon\b|\bPratt & Whitney\b/, JPM: /\bJPMorgan\b/, V: /\bVisa Inc\b/, KO: /\bCoca-Cola\b/, PG: /\bProcter & Gamble\b|\bP&G\b/, XOM: /\bExxon ?Mobil\b/i, E: /\bEni\b/, RACE: /\bFerrari\b/, STLA: /\bStellantis\b/,
@@ -23,7 +24,7 @@ const iso = /^\d{4}-\d{2}-\d{2}$/;
 export function parseFeed(o: unknown): Feed {
   const f = o as Partial<Feed>; if (!f || f.v !== 1 || typeof f.at !== 'string' || !Array.isArray(f.items) || !Array.isArray(f.sources)) throw new Error('formato'); const ids = new Set(CATALOG.map((a) => a.id)); const known = new Set(f.sources.map((s) => s.id));
   const items = f.items.slice(0, 5000).filter((x) => x && typeof x.t === 'string' && x.t.length > 5 && typeof x.u === 'string' && /^https:\/\//.test(x.u) && iso.test(x.d) && known.has(x.s) && Array.isArray(x.a)).map((x) => ({ t: x.t.slice(0, 240), u: x.u.slice(0, 600), s: x.s, d: x.d, a: x.a.filter((k) => ids.has(k)) }));
-  return { v: 1, at: f.at, items, sources: f.sources.map((s) => ({ id: String(s.id), name: String(s.name).slice(0, 80), kind: s.kind, state: s.state, code: Number(s.code) || 0, n: Number(s.n) || 0 })), usd: (Array.isArray(f.usd) ? f.usd : []).filter((x) => Array.isArray(x) && iso.test(x[0]) && x[1] > 0.3 && x[1] < 3) as [string, number][] };
+  return { v: 1, at: f.at, items, sources: f.sources.map((s) => ({ id: String(s.id), name: String(s.name).slice(0, 80), kind: s.kind, state: s.state, code: Number(s.code) || 0, n: Number(s.n) || 0 })), usd: (Array.isArray(f.usd) ? f.usd : []).filter((x) => Array.isArray(x) && iso.test(x[0]) && x[1] > 0.3 && x[1] < 3) as [string, number][], ...(isLong(f.long) ? { long: f.long } : {}) };
 }
 export interface Hit extends Item1 { source: Source; topic: string; law: boolean; names: string[] }
 const words = (n: string) => n.toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').split(' ').filter((w) => w.length >= 5 && !['UCITS', 'WORLD', 'CORP', 'GROUP', 'HOLDING', 'CLASS', 'SHARES'].includes(w));

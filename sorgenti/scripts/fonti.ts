@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { PAGES, plain } from './pagine';
 import { mentions, type Feed, type Item1, type Kind, type Source } from '../src/core/feed';
+import { parseLong } from '../src/core/long';
 
 const UA = 'AnalisiMov/1.0 (+https://github.com/NickMae/AnalisiMov)'; const KEEP = 60, MAX = 40; const out = process.argv[2] ?? 'radar.json'; const now = new Date();
 interface Src { id: string; name: string; kind: Kind; url: string; own?: string; page?: string }
@@ -31,8 +32,9 @@ async function main() {
   sources.push({ id: 'prn', name: 'PR Newswire, comunicati delle società', kind: 'comunicati', state: state(code, n), code, n });
   const fx = await get('https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=' + 2012 + '-01-01&format=csvdata'); const rows = fx.text.split(/\r?\n/); const h = (rows[0] ?? '').split(','); const di = h.indexOf('TIME_PERIOD'), vi = h.indexOf('OBS_VALUE'); const recent = `${now.getUTCFullYear() - 3}-01-01`; const usd = di < 0 || vi < 0 ? [] : rows.slice(1).map((r) => r.split(',')).filter((r) => /^\d{4}-\d\d-\d\d$/.test(r[di]) && Number(r[vi]) > 0).map((r): [string, number] => [r[di], Number(r[vi])]).filter(([d], i, a) => d >= recent || !a[i + 1] || new Date(d).getUTCDay() === 5);
   sources.push({ id: 'cambi', name: 'BCE, cambio euro dollaro', kind: 'autorita', state: state(fx.code, usd.length), code: fx.code, n: usd.length }); sources.push(...DENIED);
+  const sh = await get('https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv'); const long = parseLong(sh.text) ?? old?.long; sources.push({ id: 'shiller', name: 'Prezzo del mercato americano, serie di Robert Shiller', kind: 'autorita', state: state(sh.code, long ? 1 : 0), code: sh.code, n: long ? 1 : 0 });
   if (!sources.some((s) => s.state === 'ok')) throw new Error('Nessuna fonte leggibile: tengo il file precedente'); const ids = new Set(sources.map((s) => s.id)); const min = new Date(now.getTime() - KEEP * 86400000).toISOString().slice(0, 10), max = now.toISOString().slice(0, 10); const all = new Map<string, Item1>();
   for (const x of [...items, ...(old?.items ?? [])]) if (!all.has(x.u) && x.d >= min && x.d <= max && ids.has(x.s) && /^https:\/\//.test(x.u)) all.set(x.u, x);
-  const f: Feed = { v: 1, at: now.toISOString(), sources, items: [...all.values()].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 2500), usd: usd.length ? usd : old?.usd ?? [] }; writeFileSync(out, JSON.stringify(f)); console.log(`${f.items.length} notizie, ${f.usd.length} cambi`); for (const s of sources) console.log(`${s.state.padEnd(7)} ${s.code} ${String(s.n).padStart(4)}  ${s.name}`);
+  const f: Feed = { v: 1, at: now.toISOString(), sources, items: [...all.values()].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 2500), usd: usd.length ? usd : old?.usd ?? [], ...(long ? { long } : {}) }; writeFileSync(out, JSON.stringify(f)); console.log(`${f.items.length} notizie, ${f.usd.length} cambi`); for (const s of sources) console.log(`${s.state.padEnd(7)} ${s.code} ${String(s.n).padStart(4)}  ${s.name}`);
 }
 if (process.argv[1]?.includes('fonti')) await main();

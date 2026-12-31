@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { toBuy } from '../src/core/buy';
+import { split, toBuy } from '../src/core/buy';
 import { CATALOG } from '../src/core/catalog';
 import { band, exam, register, report, score, shake, type Guess } from '../src/core/compass';
 import { addDays } from '../src/core/dates';
+import { parseFeed } from '../src/core/feed';
+import { parseLong, tenYears } from '../src/core/long';
 import { MarketDB, todo } from '../src/core/market';
 import { card, type Card } from '../src/core/radar';
 
@@ -15,11 +17,16 @@ describe('cosa comprare', () => {
   const row = (name: string, w: number) => ({ name, qty: '1', value: w * 100, exact: true, gain: 0, w, cls: '', sure: true, stock: false });
   it('una risposta per durata, pesi che sommano a 100, percentuali che crescono col tempo', () => {
     for (const s of ['breve', 'medio', 'lungo'] as const) { const b = toBuy(s, [], {}); expect(b.what.reduce((a, x) => a + x.share, 0)).toBe(100); expect(b.what.every((x) => x.pick)).toBe(true); expect(b.odds.map((o) => o.won)).toEqual([...b.odds.map((o) => o.won)].sort((a, c) => a - c)); expect(b.odds.every((o) => o.won < 100)).toBe(true); }
-    expect(toBuy('breve', [], {}).what[0].pick.id).toBe('monetario'); expect(toBuy('lungo', [], {}).title).toBe('Vanguard FTSE All-World');
+    expect(toBuy('medio', [], {}).what.map((x) => x.share)).toEqual([25, 25, 25, 25]); for (const c of [100, 1000001, 3, 99999]) { const l = split(c, toBuy('medio', [], {}).what); expect(l.reduce((a, x) => a + x, 0)).toBe(c); expect(Math.max(...l) - Math.min(...l)).toBeLessThanOrEqual(3); } expect(toBuy('breve', [], {}).what[0].pick.id).toBe('monetario'); expect(toBuy('lungo', [], {}).title).toBe('Vanguard FTSE All-World');
   });
   it('riconosce il fondo mondiale che hai e non spinge oltre il peso scelto', () => {
     const l = [row('Vanguard FTSE All-World X', 60), row('Ibm', 40)]; expect(toBuy('lungo', l, {})).toMatchObject({ owned: { name: 'Vanguard FTSE All-World X' }, over: false }); expect(toBuy('lungo', l, { 'Vanguard FTSE All-World X': 40 }).over).toBe(true); expect(toBuy('lungo', l, { 'Vanguard FTSE All-World X': 70 }).over).toBe(false); expect(toBuy('breve', l, {}).owned).toBeNull(); expect(toBuy('lungo', [row('Ibm', 100)], {}).owned).toBeNull();
   });
+});
+describe('stima a dieci anni', () => {
+  const file = (n: number, pe = (i: number) => 10 + (i % 20)) => ['Date,SP500,Dividend,Earnings,PE10', ...Array.from({ length: n }, (_, i) => `${1881 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01,100,${i > n - 4 ? '' : 2},5,${pe(i)}`)].join('\n');
+  it('legge il file, usa l ultimo dividendo noto e rifiuta file diversi', () => { const l = parseLong(file(1300))!; expect(l.dy).toBeCloseTo(0.02); expect(l.d).toBe('1989-04-01'); expect(l.rank).toBeGreaterThan(0.9); expect(parseLong(file(100))).toBeNull(); expect(parseLong('a,b\n1,2')).toBeNull(); expect(parseLong('')).toBeNull(); expect(parseLong(file(1300, () => 500))).toBeNull(); });
+  it('piu si paga, meno ci si aspetta, e il margine contiene la stima', () => { const at = (cape: number) => tenYears({ d: '2026-12-01', cape, dy: 0.4 / cape, rank: 0.5 }); expect(at(10).mid).toBeGreaterThan(at(20).mid); expect(at(20).mid).toBeGreaterThan(at(38).mid); const x = at(38); expect(x.low).toBeLessThan(0); expect(x.high).toBeGreaterThan(x.mid); expect(parseFeed({ v: 1, at: '', sources: [], items: [], long: { d: 'x', cape: 1, dy: 1, rank: 9 } }).long).toBeUndefined(); });
 });
 describe('bussola', () => {
   it('la fascia segue le oscillazioni, si allarga col tempo e non usa il futuro', () => {
