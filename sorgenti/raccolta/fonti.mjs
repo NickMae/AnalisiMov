@@ -45,17 +45,7 @@ const PAGES = {
 		u: "https://www.sanofi.com" + m[2],
 		d: m[3],
 		body: ""
-	}))),
-	prn: (h) => once(parts(h, /href="(\/news-releases\/[a-z0-9-]+-\d{9}\.html)"/g).flatMap(({ u, x }) => {
-		const m = /<small[^>]*>([^<]*\d{4}[^<]*)<\/small>\s*([^<]{8,})</.exec(x);
-		const d = m && day(m[1]);
-		return m && d ? [{
-			t: plain(m[2]),
-			u: "https://www.prnewswire.com" + u,
-			d,
-			body: ""
-		}] : [];
-	}))
+	})))
 };
 // src/core/catalog.ts
 const eu = (s) => ({
@@ -372,25 +362,7 @@ const au = (id, name, url) => ({
 	kind: "autorita",
 	url
 });
-const pr = ["news-releases-list.rss", ...[
-	"automotive-transportation",
-	"business-technology",
-	"consumer-products-retail",
-	"consumer-technology",
-	"energy",
-	"financial-services",
-	"general-business",
-	"health",
-	"heavy-industry-manufacturing",
-	"policy-public-interest",
-	"telecommunications"
-].map((k) => `${k}-latest-news/${k}-latest-news-list.rss`)];
 const LIST = [
-	{
-		...co("ABT", "Abbott", "https://www.prnewswire.com/news/abbott/"),
-		name: "Abbott, comunicati ufficiali su PR Newswire",
-		page: "prn"
-	},
 	{
 		...co("SNY", "Sanofi", "https://www.sanofi.com/en/media-room/press-releases"),
 		page: "sanofi"
@@ -398,11 +370,6 @@ const LIST = [
 	{
 		...co("QBTS", "D-Wave", "https://www.dwavequantum.com/company/newsroom/"),
 		page: "dwave"
-	},
-	{
-		...co("LLY", "Eli Lilly", "https://www.prnewswire.com/news/eli-lilly-and-company/"),
-		name: "Eli Lilly, comunicati ufficiali su PR Newswire",
-		page: "prn"
 	},
 	co("IONQ", "IonQ", "https://investors.ionq.com/rss/pressrelease.aspx"),
 	co("IBM", "IBM", "https://newsroom.ibm.com/announcements?pagetemplate=rss"),
@@ -424,6 +391,7 @@ const LIST = [
 	au("sec", "SEC, comunicati", "https://www.sec.gov/news/pressreleases.rss"),
 	au("difesa", "Dipartimento della Difesa USA, contratti", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10")
 ];
+const BANNED = /^https:\/\/([a-z0-9-]+\.)*prnewswire\.com\//i;
 LIST.sort((a, b) => a.name.localeCompare(b.name));
 const DENIED = [
 	[
@@ -514,31 +482,6 @@ async function main() {
 			n: l.length
 		});
 	}
-	let n = 0, code = 0;
-	for (const p of pr) {
-		const r = await get("https://www.prnewswire.com/rss/" + p);
-		code = r.code === 200 ? 200 : code || r.code;
-		for (const x of read(r.text)) {
-			n++;
-			const a = mentions(x.t);
-			if (a.length) items.push({
-				t: x.t.slice(0, 240),
-				u: x.u,
-				s: "prn",
-				d: x.d,
-				a
-			});
-		}
-		await new Promise((z) => setTimeout(z, 700));
-	}
-	sources.push({
-		id: "prn",
-		name: "PR Newswire, comunicati delle società",
-		kind: "comunicati",
-		state: state(code, n),
-		code,
-		n
-	});
 	const fx = await get("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2012-01-01&format=csvdata");
 	const rows = fx.text.split(/\r?\n/);
 	const h = (rows[0] ?? "").split(",");
@@ -568,7 +511,7 @@ async function main() {
 	const ids = new Set(sources.map((s) => s.id));
 	const min = (/* @__PURE__ */ new Date(now.getTime() - KEEP * 864e5)).toISOString().slice(0, 10), max = now.toISOString().slice(0, 10);
 	const all = /* @__PURE__ */ new Map();
-	for (const x of [...items, ...old?.items ?? []]) if (!all.has(x.u) && x.d >= min && x.d <= max && ids.has(x.s) && /^https:\/\//.test(x.u)) all.set(x.u, x);
+	for (const x of [...items, ...old?.items ?? []]) if (!all.has(x.u) && x.d >= min && x.d <= max && ids.has(x.s) && /^https:\/\//.test(x.u) && !BANNED.test(x.u)) all.set(x.u, x);
 	const f = {
 		v: 1,
 		at: now.toISOString(),

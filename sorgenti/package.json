@@ -6,6 +6,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build && node scripts/sw.mjs",
+    "licenze": "node scripts/licenze.mjs",
     "e2e": "node test/e2e4.mjs",
     "fonti": "rolldown scripts/fonti.ts --platform node --format esm -o raccolta/fonti.mjs"
   },

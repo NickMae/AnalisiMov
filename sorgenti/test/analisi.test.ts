@@ -509,7 +509,6 @@ describe('lettura delle pagine ufficiali', () => {
   it('titolo, data e collegamento restano insieme', () => {
     const card = (u: string, t: string, d: string) => `<li><a href="${u}"><img/><h3 class="x">${t}</h3><p><span>${d}</span></p></a></li>`; const dw = PAGES.dwave(`<a href="/news">Tutte</a>${card('/news/uno-due', 'Uno &amp; Due', 'December 8, 2026')}${card('/news/senza-data', 'Senza data', '')}${card('/news/tre', 'Tre annunci', 'November 30, 2026')}`); expect(dw).toEqual([{ t: 'Uno & Due', u: 'https://www.dwavequantum.com/news/uno-due', d: '2026-12-08', body: '' }, { t: 'Tre annunci', u: 'https://www.dwavequantum.com/news/tre', d: '2026-11-30', body: '' }]);
     expect(PAGES.sanofi('<a title="Press Release: Prova inventata" class="a" href="/en/media-room/press-releases/2026/2026-12-18-06-00-00-1" id="z">')).toEqual([{ t: 'Prova inventata', u: 'https://www.sanofi.com/en/media-room/press-releases/2026/2026-12-18-06-00-00-1', d: '2026-12-18', body: '' }]);
-    expect(PAGES.prn('<a class="k" href="/news-releases/abc-123456789.html"><div></div><h3><small>Dec 11, 2026, 08:00 ET</small> Company raises dividend </h3>')).toEqual([{ t: 'Company raises dividend', u: 'https://www.prnewswire.com/news-releases/abc-123456789.html', d: '2026-12-11', body: '' }]);
   });
   it('una pagina cambiata da un elenco vuoto', () => { for (const f of Object.values(PAGES)) { expect(f('')).toEqual([]); expect(f('<html><a href="/altro">x</a></html>')).toEqual([]); } expect(day2('32 boh')).toBeNull(); });
 });

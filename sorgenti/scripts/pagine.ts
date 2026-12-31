@@ -10,5 +10,4 @@ const once = (l: Voice[]) => [...new Map(l.map((v) => [v.u, v])).values()];
 export const PAGES: Record<string, (h: string) => Voice[]> = {
   dwave: (h) => once(parts(h, /href="(?:https:\/\/www\.dwavequantum\.com)?(\/news\/[a-z0-9-]+)"/g).flatMap(({ u, x }) => { const t = plain(/<h[2-4][^>]*>([\s\S]*?)<\/h[2-4]>/.exec(x)?.[1] ?? ''), d = day(x); return t && d ? [{ t, u: 'https://www.dwavequantum.com' + u, d, body: '' }] : []; })),
   sanofi: (h) => once([...h.matchAll(/title="([^"]+)"[^>]*?href="(\/en\/media-room\/press-releases\/\d{4}\/(\d{4}-\d{2}-\d{2})[^"]*)"/g)].map((m) => ({ t: plain(m[1]).replace(/^Press Release:\s*/i, ''), u: 'https://www.sanofi.com' + m[2], d: m[3], body: '' }))),
-  prn: (h) => once(parts(h, /href="(\/news-releases\/[a-z0-9-]+-\d{9}\.html)"/g).flatMap(({ u, x }) => { const m = /<small[^>]*>([^<]*\d{4}[^<]*)<\/small>\s*([^<]{8,})</.exec(x); const d = m && day(m[1]); return m && d ? [{ t: plain(m[2]), u: 'https://www.prnewswire.com' + u, d, body: '' }] : []; })),
 };
