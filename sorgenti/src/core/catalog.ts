@@ -11,12 +11,13 @@ const etf = (id: string, name: string, cls: string, match: RegExp, ...syms: Sym[
 const one = (t: string, name: string, match: RegExp, ...syms: Sym[]): Asset => ({ id: t, name, cls: S, match, syms: syms.length ? syms : [us(t)], news: t });
 /** Fondi ampi, uguali per chiunque. */
 const BROAD: Asset[] = [
-  etf('mondo-em', 'Mondo, FTSE All-World', G, /ftse all-?world/i, eu('VWCE.DEX'), like('VT')), etf('mondo', 'Mondo sviluppato, MSCI World', G, /msci world(?!.*(small|info|health|energy|min))/i, eu('EUNL.DEX'), like('URTH')),
+  etf('mondo-em', 'Mondo, FTSE All-World', G, /ftse all-?world/i, eu('VWCE.DEX'), like('VT')), etf('mondo', 'Mondo sviluppato, MSCI World', G, /msci world(?!.*(small|info|health|energy|min|staples|utilities))/i, eu('EUNL.DEX'), like('URTH')),
   etf('piccole-mondo', 'Piccole aziende del mondo', A, /world small cap/i, eu('IUSN.DEX'), like('VSS')), etf('stabile', 'Azioni mondiali a bassa oscillazione', G, /min(imum)? vol/i, eu('IQQ0.DEX'), like('ACWV')),
   etf('obblig-mondo', 'Obbligazioni globali coperte in euro', B, /global agg/i, eu('EUNA.DEX'), like('BNDX')), etf('inflazione', 'Titoli di Stato euro legati all’inflazione', B, /inflation/i, eu('IBCI.DEX')), etf('monetario', 'Mercato monetario in euro', 'Liquidità', /overnight|money market/i, eu('XEON.DEX')),
   etf('emergenti', 'Mercati emergenti, MSCI EM', E, /msci em(erging)?\b/i, eu('IQQE.DEX'), like('EEM')), etf('usa', 'Stati Uniti, S&P 500', A, /s&p ?500(?!.*(tech|health|energy))/i, eu('SXR8.DEX'), like('IVV'))];
 /** Un fondo per ogni tema diffuso, in ordine alfabetico. */
 const THEMES: Asset[] = [
+  etf('consumi', 'Consumi di base nel mondo', A, /consumer staples/i, like('XLP')), etf('servizi', 'Servizi pubblici nel mondo', A, /world utilities/i, like('XLU')), etf('salute', 'Salute nel mondo', A, /world health/i, like('XLV')),
   etf('acqua', 'Acqua', A, /\bwater\b/i, like('PHO')), etf('chip', 'Semiconduttori', A, /semicond/i, like('SOXX')), etf('ciber', 'Sicurezza informatica', A, /cyber/i, like('CIBR')), etf('dividendi', 'Azioni ad alto dividendo', A, /high dividend/i, like('VYM')), etf('pulita', 'Energia pulita', A, /clean energy/i, like('ICLN')), etf('robot', 'Robotica', A, /robot/i, like('BOTZ')),
   etf('nasdaq', 'Nasdaq 100', A, /nasdaq/i, eu('SXRV.DEX'), like('QQQ')), etf('europa', 'Europa, STOXX 600', A, /(stoxx europe 600|msci europe)(?!.*(health|bank|tech|oil|small|energy))/i, eu('EXSA.DEX'), like('VGK')),
   etf('difesa', 'Difesa', A, /defen[cs]e/i, eu('DFEN.DEX'), like('ITA')), etf('quantum', 'Calcolo quantistico', A, /quantum computing ucits/i, like('QTUM')), etf('salute-eu', 'Salute Europa', A, /europe 600 health/i, likeEu('EXV4.DEX'), like('IXJ')),

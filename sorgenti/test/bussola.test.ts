@@ -7,6 +7,8 @@ import { addDays } from '../src/core/dates';
 import { parseFeed } from '../src/core/feed';
 import { parseLong, tenYears } from '../src/core/long';
 import { MarketDB, todo } from '../src/core/market';
+import { weekOf } from '../src/core/quant';
+import { shields } from '../src/core/shield';
 import { card, type Card } from '../src/core/radar';
 
 /** Prezzi inventati, sempre uguali: rumore normale con seme fisso. */
@@ -27,6 +29,19 @@ describe('stima a dieci anni', () => {
   const file = (n: number, pe = (i: number) => 10 + (i % 20)) => ['Date,SP500,Dividend,Earnings,PE10', ...Array.from({ length: n }, (_, i) => `${1881 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-01,100,${i > n - 4 ? '' : 2},5,${pe(i)}`)].join('\n');
   it('legge il file, usa l ultimo dividendo noto e rifiuta file diversi', () => { const l = parseLong(file(1300))!; expect(l.dy).toBeCloseTo(0.02); expect(l.d).toBe('1989-04-01'); expect(l.rank).toBeGreaterThan(0.9); expect(parseLong(file(100))).toBeNull(); expect(parseLong('a,b\n1,2')).toBeNull(); expect(parseLong('')).toBeNull(); expect(parseLong(file(1300, () => 500))).toBeNull(); });
   it('piu si paga, meno ci si aspetta, e il margine contiene la stima', () => { const at = (cape: number) => tenYears({ d: '2026-12-01', cape, dy: 0.4 / cape, rank: 0.5 }); expect(at(10).mid).toBeGreaterThan(at(20).mid); expect(at(20).mid).toBeGreaterThan(at(38).mid); const x = at(38); expect(x.low).toBeLessThan(0); expect(x.high).toBeGreaterThan(x.mid); expect(parseFeed({ v: 1, at: '', sources: [], items: [], long: { d: 'x', cape: 1, dy: 1, rank: 9 } }).long).toBeUndefined(); });
+});
+describe('chi compensa', () => {
+  const as = (id: string) => CATALOG.find((a) => a.id === id)!; const base = noise(520, 0.03, 0, 11); const own = (c: Card, value: number): Card => ({ ...c, row: { name: c.asset.name, qty: '1', value, exact: true, gain: 0, w: 50, cls: '', sure: true, stock: false } }); const mk = (id: string, c: number[], cur: 'EUR' | 'USD' = 'EUR') => { const k = make(c, '2026-12-18', as(id)); return { ...k, s: { ...k.s, cur } }; };
+  it('trova chi sale quando i miei scendono e scarta chi scende insieme', () => {
+    const mine = [own(mk('usa', base), 10000)]; const anti = base.map((x) => 10000 / x), same = base.map((x) => x * 2); const s = shields(mine, 10000, [mk('oro', anti), mk('nasdaq', same), mk('chip', noise(520, 0.02, 0, 99))], null)!;
+    expect(s.list[0].card.asset.id).toBe('oro'); expect(s.list.at(-1)!.card.asset.id).toBe('nasdaq'); expect(s.mine).toBeLessThan(0); expect(s.list[0].mean).toBeGreaterThan(0); expect(s.list.at(-1)!.mean).toBeCloseTo(s.mine); expect(s.after!).toBeLessThan(s.before); expect(s.list[0].hold).toBeLessThanOrEqual(s.list[0].mean + 1e-9); expect(s.n).toBeGreaterThan(20);
+  });
+  it('chi ha tenuto solo in una meta non passa, e servono prezzi per meta del valore', () => {
+    const half = base.map((x, i) => (i < 260 ? 10000 / x : (10000 / base[260] ** 2) * x)); const mine = [own(mk('usa', base), 10000)]; const s = shields(mine, 10000, [mk('oro', half)], null)!; expect(s.list[0].hold).toBeLessThan(0); expect(s.list[0].mean).toBeGreaterThan(s.list[0].hold); expect(shields(mine, 30000, [mk('oro', half)], null)).toBeNull(); expect(shields([], 0, [], null)).toBeNull(); expect(shields([own(mk('usa', base.slice(0, 150)), 10000)], 10000, [], null)).toBeNull();
+  });
+  it('un titolo quotato da poco non accorcia la storia, il dollaro si converte', () => {
+    const old = own(mk('usa', base), 10000), young = own(mk('nasdaq', base.slice(-80)), 4000); expect(shields([old, young], 14000, [mk('oro', base)], null)!.years).toBeGreaterThan(9); const d = own(mk('usa', base, 'USD'), 10000); expect(shields([d], 10000, [mk('oro', base)], null)).toBeNull(); const fx = new Map(days(520).map((x, i) => [weekOf(x), base[i] / 100])); expect(shields([d], 10000, [mk('oro', base)], fx)).toBeNull();
+  });
 });
 describe('bussola', () => {
   it('la fascia segue le oscillazioni, si allarga col tempo e non usa il futuro', () => {

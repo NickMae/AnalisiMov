@@ -94,7 +94,7 @@ const one = (t, name, match, ...syms) => ({
 /** Fondi ampi, uguali per chiunque. */
 const BROAD = [
 	etf("mondo-em", "Mondo, FTSE All-World", G, /ftse all-?world/i, eu("VWCE.DEX"), like("VT")),
-	etf("mondo", "Mondo sviluppato, MSCI World", G, /msci world(?!.*(small|info|health|energy|min))/i, eu("EUNL.DEX"), like("URTH")),
+	etf("mondo", "Mondo sviluppato, MSCI World", G, /msci world(?!.*(small|info|health|energy|min|staples|utilities))/i, eu("EUNL.DEX"), like("URTH")),
 	etf("piccole-mondo", "Piccole aziende del mondo", A, /world small cap/i, eu("IUSN.DEX"), like("VSS")),
 	etf("stabile", "Azioni mondiali a bassa oscillazione", G, /min(imum)? vol/i, eu("IQQ0.DEX"), like("ACWV")),
 	etf("obblig-mondo", "Obbligazioni globali coperte in euro", B, /global agg/i, eu("EUNA.DEX"), like("BNDX")),
@@ -105,6 +105,9 @@ const BROAD = [
 ];
 /** Un fondo per ogni tema diffuso, in ordine alfabetico. */
 const THEMES = [
+	etf("consumi", "Consumi di base nel mondo", A, /consumer staples/i, like("XLP")),
+	etf("servizi", "Servizi pubblici nel mondo", A, /world utilities/i, like("XLU")),
+	etf("salute", "Salute nel mondo", A, /world health/i, like("XLV")),
 	etf("acqua", "Acqua", A, /\bwater\b/i, like("PHO")),
 	etf("chip", "Semiconduttori", A, /semicond/i, like("SOXX")),
 	etf("ciber", "Sicurezza informatica", A, /cyber/i, like("CIBR")),
