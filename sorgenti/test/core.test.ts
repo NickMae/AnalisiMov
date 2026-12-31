@@ -151,22 +151,30 @@ describe('importatore Intesa', () => {
 });
 describe('riconciliazione', () => {
   const both = () => [...movs('intesa1.xlsx', 1).movements, ...movs('intesa2.xlsx', 2).movements];
-  it('unisce da sola solo la corrispondenza certa, il resto lo chiede', () => {
+  it('unisce da sola le righe ripetute e quelle contabilizzate, chiede solo il dubbio', () => {
     const o = reconcile(both(), []);
-    expect(o.joined.map((p) => [p.level, p.keep.title])).toEqual([['certa', 'Libreria Inventata']]);
-    expect(o.open.map((p) => [p.type, p.level, p.keep.title])).toEqual([['duplicato', 'probabile', 'Arrotondamento operazioni'], ['contabilizzato', 'probabile', 'Fornaio Fantasia Srl'], ['contabilizzato', 'dubbia', 'Merceria Blu']]);
-    expect(o.active.length).toBe(10); expect(o.fees.size).toBe(1);
+    expect(o.joined.map((p) => [p.level, p.keep.title])).toEqual([['certa', 'Libreria Inventata'], ['probabile', 'Arrotondamento operazioni'], ['probabile', 'Fornaio Fantasia Srl']]);
+    expect(o.open.map((p) => [p.type, p.level, p.keep.title])).toEqual([['contabilizzato', 'dubbia', 'Merceria Blu']]);
+    expect(o.active.length).toBe(8); expect(o.fees.size).toBe(1);
   });
   it('applica conferme, rifiuti e separazioni', () => {
     const o = reconcile(both(), []); const at = '';
     const all = reconcile(both(), o.open.map((p) => ({ key: p.key, yes: p.type === 'duplicato' || p.level === 'probabile', at })));
     expect([all.open.length, all.joined.length, all.active.length]).toEqual([0, 3, 8]);
     expect(all.active.filter((m) => m.cents === -3300).length).toBe(2);
-    expect(reconcile(both(), [{ key: o.joined[0].key, yes: false, at }]).active.length).toBe(11);
+    expect(reconcile(both(), [{ key: o.joined[0].key, yes: false, at }]).active.length).toBe(9);
   });
   it('due pagamenti uguali nello stesso file restano due', () => {
     const l = movs('intesa1.xlsx', 1).movements; const twin = { ...l[0], row: 99, key: 'k:99' };
     expect(reconcile([...l, twin], []).active.length).toBe(7);
+  });
+  it('gli stessi movimenti in due o tre file contano una volta, anche senza riferimento della banca', () => {
+    const l = movs('intesa1.xlsx', 1).movements; const plain = [...l, { ...l[0], row: 98, key: 'k:98' }].map((m) => ({ ...m, ident: null })); const again = (n: number) => plain.map((m) => ({ ...m, importId: n, key: n + m.key }));
+    for (const x of [[...plain, ...again(2)], [...plain, ...again(2), ...again(3)]]) { const o = reconcile(x, []); expect([o.active.length, o.open.length]).toEqual([7, 0]); expect(o.active.reduce((a, m) => a + m.cents, 0)).toBe(plain.reduce((a, m) => a + m.cents, 0)); }
+    // Il secondo file ha un pagamento uguale in piu': resta il numero piu' alto. "Separa" riporta la riga.
+    const more = [...again(2), { ...again(2)[0], row: 97, key: 'z:97' }]; expect(reconcile([...plain, ...more], []).active.length).toBe(8); const o = reconcile([l[1], { ...l[1], importId: 2, key: 'q' }], []); expect(reconcile([l[1], { ...l[1], importId: 2, key: 'q' }], [{ key: o.joined[0].key, yes: false, at: '' }]).active.length).toBe(2);
+    // Testo ritoccato dalla banca: una sola operazione. Se un file contiene tutte e due le versioni, sono due.
+    const a = { ...l[0], ident: null, details: 'Libreria inventata Roma' }, b = { ...a, importId: 2, key: 'b', details: 'Libreria inventata Roma centro' }; expect(reconcile([a, b], []).active.length).toBe(1); expect(reconcile([a, b, { ...a, importId: 2, key: 'c', row: 50 }], []).active.length).toBe(2);
   });
   it('importo e data uguali con testo diverso non bastano', () => {
     const [m] = movs('intesa1.xlsx', 1).movements; const o = reconcile([m, { ...m, key: 'z:1', importId: 2, title: 'Altro negozio', details: 'diverso' }], []);

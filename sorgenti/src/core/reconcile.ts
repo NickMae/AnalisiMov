@@ -14,7 +14,7 @@ const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 8640000
 
 /**
  * Ricostruisce tutto dai movimenti e dalle decisioni: nulla di derivato viene salvato.
- * Unisce da solo solo righe identiche con un identificativo della banca e un solo candidato.
+ * Una riga presente in due file conta una volta sola; chiede solo quando il testo e' troppo diverso per capirlo.
  */
 export function reconcile(movements: Movement[], decisions: Decision[]): Outcome {
   const yes = new Map(decisions.map((d) => [d.key, d.yes]));
@@ -27,24 +27,28 @@ export function reconcile(movements: Movement[], decisions: Decision[]): Outcome
   const rows = new Map<string, Movement[]>(), money = new Map<string, Movement[]>(), count = new Map<string, number>();
   const id = new Map(list.map((m) => [m, same(m)]));
   for (const m of list) { const k = m.importId + '|' + id.get(m); count.set(k, (count.get(k) ?? 0) + 1); }
-  const taken = new Set<string>(), asked = new Set<string>(), waits = new Set<Movement>(), dones = new Set<Movement>();
+  const has = (imp: number, a: Movement) => !!count.get(imp + '|' + id.get(a)); const range = new Map<string, [string, string]>();
+  for (const m of list) { const k = m.importId + '|' + m.account; const r = range.get(k); range.set(k, r ? [m.date < r[0] ? m.date : r[0], m.date > r[1] ? m.date : r[1]] : [m.date, m.date]); }
+  const taken = new Set<string>(), waits = new Set<Movement>(), dones = new Set<Movement>();
 
   for (const m of list) {
-    // 1. La stessa riga presente in due file con periodi sovrapposti.
-    const twins = (rows.get(id.get(m)!) ?? []).filter((a) => a.importId !== m.importId && active.has(a) && !taken.has(a.key + '|' + m.importId));
-    const mine = count.get(m.importId + '|' + id.get(m))!;
-    const pick = twins.find((t) => yes.get(pairKey(t, m)) === true) ?? twins.find((t) => !yes.has(pairKey(t, m)) && !asked.has(t.key + '|' + m.importId)) ?? twins.find((t) => !yes.has(pairKey(t, m)));
+    // 1. La stessa riga in due file e' la stessa operazione: ogni Excel elenca tutto il suo periodo. Restano tante copie quante ne contiene il file che ne ha di piu'.
+    const free = (a: Movement) => a.importId !== m.importId && active.has(a) && !taken.has(a.key + '|' + m.importId) && yes.get(pairKey(a, m)) !== false;
+    const twins = (rows.get(id.get(m)!) ?? []).filter(free); const exact = twins.find((t) => yes.get(pairKey(t, m)) === true) ?? twins[0];
+    // 1b. Stesso giorno e importo ma testo ritoccato dalla banca: vale solo se ognuno dei due file contiene una sola delle due versioni.
+    const near = exact ? [] : (money.get(m.account + '|' + m.cents) ?? []).filter((a) => free(a) && a.date === m.date && a.kind === m.kind && !has(m.importId, a) && !has(a.importId, m) && [...words(a)].some((x) => words(m).has(x)));
+    const pick = exact ?? (near.length === 1 ? near[0] : undefined);
     if (pick) {
-      const certain = !!m.ident && twins.length === 1 && mine === 1;
-      const level: Level = certain ? 'certa' : twins.length === mine ? 'probabile' : 'dubbia';
-      const p: Pair = { key: pairKey(pick, m), keep: pick, drop: m, type: 'duplicato', level, decided: yes.has(pairKey(pick, m)), why: certain ? `Riga identica, stesso riferimento della banca` : 'Riga identica in due file, senza un riferimento univoco' };
-      if (yes.get(p.key) === true || certain) { joined.push(p); taken.add(pick.key + '|' + m.importId); continue; }
-      if (!asked.has(pick.key + '|' + m.importId)) { open.push(p); asked.add(pick.key + '|' + m.importId); }
+      const certain = !!exact && !!m.ident; const k = pairKey(pick, m); taken.add(pick.key + '|' + m.importId);
+      joined.push({ key: k, keep: pick, drop: m, type: 'duplicato', level: certain ? 'certa' : 'probabile', decided: yes.has(k), why: certain ? 'Riga identica, stesso riferimento della banca' : exact ? 'Riga identica in due file' : 'Stesso giorno e importo, testo simile in due file' });
+      if (!exact && m.booked && !pick.booked) { active.delete(pick); active.add(m); joined[joined.length - 1] = { ...joined.at(-1)!, keep: m, drop: pick }; push(rows, id.get(m)!, m); push(money, m.account + '|' + m.cents, m); } continue;
     }
     // 2. Un pagamento in attesa che la banca ha poi contabilizzato con un altro testo.
     const fits = m.kind !== 'altro' ? [] : (money.get(m.account + '|' + m.cents) ?? []).filter((a) => a.importId !== m.importId && active.has(a) && a.booked !== m.booked && a.kind === 'altro')
       .map((a) => ({ wait: a.booked ? m : a, done: a.booked ? a : m }))
-      .filter(({ wait, done }) => { const d = days(wait.date, done.date); return d >= -5 && d <= 10; });
+      .filter(({ wait, done }) => { const d = days(wait.date, done.date); return d >= -5 && d <= 10; })
+      // Se un file contiene tutte e due le righe, sono due pagamenti diversi.
+      .filter(({ wait, done }) => !has(done.importId, wait) && !has(wait.importId, done));
     let absorbed = false;
     for (const { wait, done } of fits) {
       const k = pairKey(wait, done);
@@ -52,7 +56,9 @@ export function reconcile(movements: Movement[], decisions: Decision[]): Outcome
       const w = words(wait);
       const common = [...words(done)].filter((x) => w.has(x));
       const p: Pair = { key: k, keep: done, drop: wait, type: 'contabilizzato', level: common.length && fits.length === 1 ? 'probabile' : 'dubbia', decided: yes.has(k), why: common.length ? `Stesso importo, date vicine e testo simile (${common.slice(0, 2).join(', ')})` : 'Stesso importo e date vicine, ma testo diverso' };
-      if (yes.get(k) === true) {
+      // La riga in attesa e' sparita da un file che copre quel giorno: la banca l'ha contabilizzata con l'altro testo.
+      const r = range.get(done.importId + '|' + done.account)!; const gone = p.level === 'probabile' && wait.date >= r[0] && wait.date <= r[1];
+      if (yes.get(k) === true || gone) {
         joined.push(p); eff.set(done.key, wait.date); waits.add(wait); dones.add(done);
         if (wait === m) absorbed = true; else active.delete(wait);
         break;

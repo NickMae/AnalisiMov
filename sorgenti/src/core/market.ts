@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import { signal } from './quant';
 import { CATALOG, type Asset } from './catalog';
 import { parseFeed, type Feed } from './feed';
 
@@ -72,7 +73,9 @@ export async function todo(m: MarketDB): Promise<{ kind: 'fx' | 'price' | 'news'
   const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= AGE.price).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= AGE.news).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
   // Prezzi e bilanci insieme: un'azienda si puo' valutare solo con tutti e due. I bilanci cambiano ogni tre mesi: bastano ogni due.
   const b = new Map((await m.facts.toArray()).map((x) => [x.id, x])); const f = CATALOG.filter((a) => a.news && s.has(a.id) && age(b.get(a.id)?.at) >= AGE.facts).sort((x, y) => (b.get(x.id)?.at ?? '').localeCompare(b.get(y.id)?.at ?? '')).map((a) => ({ kind: 'facts' as const, a }));
-  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = []; while (p.length || w.length || f.length) mix.push(...p.splice(0, 2), ...f.splice(0, 2), ...w.splice(0, 1)); return [...(age(fx?.at) >= AGE.fx ? [{ kind: 'fx' as const }] : []), ...mix];
+  // Primo esame con il solo prezzo: prima quelli mai letti. Poi i bilanci di chi sale, e per ultimi quelli di chi scende, che verrebbe scartato comunque.
+  const call = new Map([...s.values()].map((x) => [x.id, signal(x.c)?.call])); const falls = f.filter((x) => call.get(x.a.id) === 'vendi'); const good = f.filter((x) => call.get(x.a.id) === 'compra'); const mid = f.filter((x) => !falls.includes(x) && !good.includes(x)); f.splice(0, f.length, ...good, ...mid);
+  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = p.splice(0, p.filter((x) => !s.has(x.a.id)).length); while (p.length || w.length || f.length) mix.push(...p.splice(0, 2), ...f.splice(0, 2), ...w.splice(0, 1)); mix.push(...falls); return [...(age(fx?.at) >= AGE.fx ? [{ kind: 'fx' as const }] : []), ...mix];
 }
 /** File unico delle notizie, sullo stesso indirizzo dell'app: la richiesta non contiene nulla e non passa da altri siti. */
 export async function news(m: MarketDB, force = false): Promise<Feed | null> {

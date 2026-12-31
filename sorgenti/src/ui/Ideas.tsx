@@ -7,6 +7,7 @@ import { FRESH } from '../core/basis';
 import { day, euro, today } from '../core/money';
 import { saveSetting } from '../core/store';
 import { CanI } from './Cover';
+import { Compass, Outlook } from './Compass';
 import { Amt, BasisLine, pct, Seg, Sheet, type View } from './kit';
 import { radarOf, ReadNow, type Mkt } from './Market';
 import { adviceInput } from './Tips';
@@ -19,7 +20,8 @@ export function Ideas({ db, data, refresh, m, go }: View & { m: Mkt; go: (t: str
   return <><p className="lead">Cose che non hai, ordinate per quanto servirebbero al tuo portafoglio.</p>
     <Seg label="Tra quanto ti servono i soldi" value={span} onChange={async (v) => { await saveSetting(db, 'orizzonte', v); await refresh(); }} options={SPANS} />
     {r?.known && r.liquid < r.cushion && <section className="card warn" data-riserva><h2>Prima la riserva</h2><p>Mancano <Amt c={Math.round(r.cushion - r.liquid)} /> ai mesi di spese che vuoi tenere da parte. Finché non ci sono, queste idee possono aspettare.</p></section>}
-    {on && <section className="card" id="lettura"><h2>Dati dalla rete</h2><p>Aziende valutabili: <strong>{s.ready} su {CATALOG.filter((a) => a.news).length}</strong>.{s.ready < 60 ? ' Ognuna chiede due letture, prezzo e bilancio.' : ''}</p><ReadNow m={m} /></section>}
+    {on && <section className="card" id="lettura"><h2>Dati dalla rete</h2><p>Aziende valutabili: <strong>{s.ready} su {CATALOG.filter((a) => a.news).length}</strong>.{s.ready < 60 ? ' Prima leggo tutti i prezzi, poi i bilanci di chi supera il primo esame.' : ''}</p>{s.passed.length + s.failed > 0 && <details data-esame><summary>Primo esame, solo prezzo: {s.passed.length} su {s.passed.length + s.failed}</summary><p>Passa chi sta sopra la media di 40 settimane, ha l’ultimo anno positivo e non è già salito troppo. Dalla più calma alla più agitata: {s.passed.join(', ') || 'nessuna'}.</p><p className="note">Non è un invito a comprare: manca ancora il bilancio.</p></details>}<ReadNow m={m} /></section>}
+    {on && <Compass db={db} data={data} refresh={refresh} cards={rd.mine.concat(rd.free)} />}
     {!rows.length && <p className="msg">Senza i tuoi titoli non so cosa ti manca: importali da Fineco per idee più precise.</p>}
     <h2>Fondi per un PAC</h2>{top.length > 1 && <Order on={F.ranked} />}{top.map((i) => <Tile key={i.id} i={i} same={F.peers.get(i.id)} />)}{!top.length && <p className="msg">Nessun fondo supera il voto minimo di 60: per questa durata non ti manca nulla di importante.</p>}{rest.length > 0 && <details className="card"><summary>{rest.length === 1 ? 'Un altro fondo' : `Altri ${rest.length} fondi`}</summary>{rest.map((i) => <Tile key={i.id} i={i} />)}</details>}<Outs l={f.out} />
     <h2>Singole aziende</h2>{single > 10 && <p className="msg bad">Hai già il {pct(single, 0)} dei titoli in singole aziende. Oltre il 10% ogni nuova azienda aumenta il rischio più del solito.</p>}
@@ -36,6 +38,7 @@ function IdeaCard({ i, ask, drop, same, last }: { i: Idea; same?: string[]; last
   return <section className="card" data-idea={i.id}><div className="tiphead"><h2>{i.name}</h2><span className={'mark ' + tone}>{n ?? '–'}<small>{n === null ? 'senza voto' : 'su 100'}</small></span></div><p className="note">{i.cls}. {i.cover === 100 ? 'Voto tutto retto da dati.' : `Voto retto da dati per il ${i.cover}%: con la parte mancante andrebbe da ${i.low} a ${i.high}.`}</p>{!!same?.length && <p className="note">Quasi alla pari: {same.join(', ')}.</p>}{i.why.map((t) => <p key={t}>{t}</p>)}<p><strong>Contro.</strong> {i.con}</p>
     {i.effect && !p && <p className="note">{i.effect.after > i.effect.before ? 'Farebbe oscillare di più il tuo portafoglio.' : 'Non aumenterebbe le oscillazioni del tuo portafoglio.'}</p>}
     {p && <div className="row"><span>{p.ticker}<small>ISIN {p.isin}</small></span><span className="right"><strong>{p.ter.toFixed(2).replace('.', ',')}%</strong><small>costo annuo</small></span></div>}{p && <p className="note">Su 1.000 € paghi circa {euro(Math.round(p.ter * 1000))} all'anno, già tolti dal prezzo.</p>}
+    {i.card && <Outlook c={i.card} />}
     <BasisLine b={{ date: p ? (last && i.effect ? last : '2026-12-27') : last ?? today(), from: 'prezzi', trust: i.cover === 100 ? 'media' : 'bassa', flip: p ? 'Titoli nuovi nel portafoglio, una durata diversa o prezzi che cambiano le oscillazioni.' : 'Un nuovo bilancio, un prezzo molto diverso o una causa legale.' }} />
     <details><summary>Il voto, voce per voce</summary>{i.parts.map((k) => <div className="row" key={k.name}><span>{k.name}<small>{k.why}</small></span><strong>{k.score ?? <small>non misurabile</small>}</strong></div>)}{i.facts?.quarter && <p className="note">Bilancio aggiornato al {day(i.facts.quarter)}, fonte Alpha Vantage.</p>}{i.card && !i.card.s.same && <p className="note">I prezzi sono di {i.card.s.sym}, un titolo simile quotato in America.</p>}</details>
     {ask && <button onClick={ask}>{p ? 'Posso farci un PAC?' : 'Posso comprarla?'}</button>}<button className="plain" onClick={drop}>Non mi interessa</button></section>;

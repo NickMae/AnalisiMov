@@ -83,16 +83,16 @@ export function funds(w: World): { list: Idea[]; out: Out[] } {
 }
 export const PASS = 60;
 /** Singole aziende: servono bilancio, prezzo pagato e andamento insieme. Chi non guadagna, scende o ha cause recenti resta fuori. */
-export function stocks(w: World): { list: Idea[]; out: Out[]; ready: number; all: number } {
+export function stocks(w: World): { list: Idea[]; out: Out[]; ready: number; all: number; passed: string[]; failed: number } {
   const F = new Map(w.facts.map((f) => [f.id, f])); const out: Out[] = []; const list: Idea[] = []; const cand = w.free.filter((c) => c.asset.news); let ready = 0;
   for (const c of cand) {
-    const f = F.get(c.asset.id); const no = (why: string) => out.push({ name: c.asset.name, why }); if (!f) continue; ready++;
-    const pe = f.fpe && f.fpe > 0 ? f.fpe : f.pe; if (f.margin === null || f.roe === null) { no('bilancio incompleto nella fonte'); continue; } if (f.margin <= 0 || !pe || pe <= 0) { no('non guadagna, o non abbastanza da misurare il prezzo'); continue; } if (c.call === 'vendi') { no('il prezzo scende da mesi'); continue; } if (c.news.some((n) => n.tag === 'causa legale')) { no('una notizia recente parla di cause legali'); continue; }
+    const f = F.get(c.asset.id); const no = (why: string) => out.push({ name: c.asset.name, why }); if (c.call === 'vendi') { ready++; no('il prezzo scende da mesi'); continue; } if (!f) continue; ready++;
+    const pe = f.fpe && f.fpe > 0 ? f.fpe : f.pe; if (f.margin === null || f.roe === null) { no('bilancio incompleto nella fonte'); continue; } if (f.margin <= 0 || !pe || pe <= 0) { no('non guadagna, o non abbastanza da misurare il prezzo'); continue; } if (c.news.some((n) => n.tag === 'causa legale')) { no('una notizia recente parla di cause legali'); continue; }
     const n1 = (x: number) => x.toFixed(0); const q = Math.round((scale(f.roe, 0.25, 0.05) + scale(f.margin, 0.2, 0)) / 2);
     const parts: Part[] = [{ name: 'Qualità del bilancio', weight: 30, score: q, why: `Su 100 € di vendite ne restano ${n1(f.margin * 100)}, rendimento del capitale ${pc(f.roe)}. 100 dal 20% e dal 25%.` }, { name: 'Prezzo pagato', weight: 25, score: scale(pe, 15, 40), why: `Costa ${n1(pe)} volte gli utili${f.fpe ? ' previsti' : ''}. 100 fino a 15 volte, 0 da 40.` },
       { name: 'Crescita', weight: 20, score: f.growth === null ? null : scale(f.growth, 0.15, 0), why: f.growth === null ? 'Non misurabile: manca nella fonte.' : `Vendite ${f.growth >= 0 ? '+' : ''}${pc(f.growth)} in un anno. 100 da +15%.` }, { name: 'Andamento del prezzo', weight: 15, score: c.sig.hot ? 25 : c.call === 'compra' ? 100 : 50, why: c.sig.hot ? 'Già salito molto: voto basso.' : c.call === 'compra' ? 'Sale da mesi.' : 'Senza una direzione chiara.' }, { name: 'Oscillazioni', weight: 10, score: scale(c.sig.vol, 0.2, 0.6), why: `Oscilla del ${pc(c.sig.vol)} all'anno. 100 fino al 20%, 0 dal 60%.` }];
     const s = round(mark(parts)); if (s.score === null) { no(`dati per il ${s.cover}% del voto: troppo pochi`); continue; } if (s.score < PASS) { no(`voto ${s.score}, sotto ${PASS}`); continue; } const best = [...parts].filter((x) => x.score !== null).sort((a, b) => b.score! * b.weight - a.score! * a.weight), worst = [...parts].filter((x) => x.score !== null).sort((a, b) => a.score! - b.score!)[0]; const clean = (t: string) => t.replace(/ 100 (fino|dal|da|con|se).*$/, '');
     list.push({ id: c.asset.id, name: c.asset.name, cls: c.asset.cls, ...s, parts, why: best.slice(0, 2).map((x) => clean(x.why)), con: `${worst.score! < 60 ? clean(worst.why) + ' ' : ''}È una sola azienda: può perdere molto anche se il mercato sale.`, card: c, facts: f, effect: effect(w.mine, w.total, c.s) });
   }
-  return { list: list.sort(by), out, ready, all: cand.length };
+  const good = cand.filter((c) => c.sig.call === 'compra'); return { list: list.sort(by), out, ready, all: cand.length, passed: good.sort((a, b) => a.sig.vol - b.sig.vol).map((c) => c.asset.name), failed: cand.length - good.length };
 }
