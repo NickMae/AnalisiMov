@@ -24,7 +24,7 @@ export function NextEuro(v: View & { x: Input; go: (t: string) => void }) {
     {p?.known && <section className="card" id="ordine-euro"><h2>In quest'ordine</h2>{p.lines.map((l, i) => <div className={'stepline' + (l.give ? '' : ' zero')} key={l.id} data-passo={l.id}><b aria-hidden="true">{l.id === 'resto' ? '=' : i + 1}</b><div><div className="row"><strong>{l.title}</strong><strong>{l.need === null && l.id !== 'resto' ? <small>non confrontabile</small> : <Amt c={l.give} />}</strong></div><p className="amt-line">{l.why}</p>{!!l.gain && <p className="amt-line up">Circa {euro(l.gain)} di tasse in meno.</p>}{l.id === 'riequilibrio' && p.buys.map((b) => <p key={b.name}>{b.qty} {b.qty === 1 ? 'quota' : 'quote'} di {b.name}, circa <Amt c={b.cents} /></p>)}</div></div>)}<p className="note">Regola uguale per tutti, sui tuoi dati. L'ordine alla banca lo dai tu.</p></section>}
     <Balance {...v} targets={targets} />
     <details className="card"><summary>Ho già in mente un investimento preciso</summary><CanI db={db} data={data} refresh={refresh} x={x} /></details>
-    <button className="plain" onClick={() => go('idee')}>Cerca idee nuove</button></>;
+    <button className="plain" onClick={() => go('idee')}>Cosa comprare, e perché</button></>;
 }
 /** Riequilibrio con i soli acquisti: quote intere e numero di mesi. */
 function Balance({ data, targets, go }: View & { targets: Record<string, number>; go: (t: string) => void }) {

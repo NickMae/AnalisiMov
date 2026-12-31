@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { toBuy } from '../src/core/buy';
 import { CATALOG } from '../src/core/catalog';
 import { band, exam, register, report, score, shake, type Guess } from '../src/core/compass';
 import { addDays } from '../src/core/dates';
@@ -10,6 +11,16 @@ import { card, type Card } from '../src/core/radar';
 const noise = (n: number, sd: number, drift = 0, seed = 7) => { let s = seed; const u = () => (s = (s * 16807) % 2147483647) / 2147483647; const out = [100]; for (let i = 1; i < n; i++) out.push(out[i - 1] * Math.exp(drift + sd * Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u()))); return out; };
 const days = (n: number, end = '2026-12-18') => Array.from({ length: n }, (_, i) => addDays(end, (i - n + 1) * 7)); const A = CATALOG[0];
 const make = (c: number[], end = '2026-12-18', a = A): Card => card(a, { id: a.id, sym: 'X', same: true, cur: 'EUR', at: '', d: days(c.length, end), c, last: c.at(-1)!, lastDate: end }, undefined, null, null, end)!;
+describe('cosa comprare', () => {
+  const row = (name: string, w: number) => ({ name, qty: '1', value: w * 100, exact: true, gain: 0, w, cls: '', sure: true, stock: false });
+  it('una risposta per durata, pesi che sommano a 100, percentuali che crescono col tempo', () => {
+    for (const s of ['breve', 'medio', 'lungo'] as const) { const b = toBuy(s, [], {}); expect(b.what.reduce((a, x) => a + x.share, 0)).toBe(100); expect(b.what.every((x) => x.pick)).toBe(true); expect(b.odds.map((o) => o.won)).toEqual([...b.odds.map((o) => o.won)].sort((a, c) => a - c)); expect(b.odds.every((o) => o.won < 100)).toBe(true); }
+    expect(toBuy('breve', [], {}).what[0].pick.id).toBe('monetario'); expect(toBuy('lungo', [], {}).title).toBe('Vanguard FTSE All-World');
+  });
+  it('riconosce il fondo mondiale che hai e non spinge oltre il peso scelto', () => {
+    const l = [row('Vanguard FTSE All-World X', 60), row('Ibm', 40)]; expect(toBuy('lungo', l, {})).toMatchObject({ owned: { name: 'Vanguard FTSE All-World X' }, over: false }); expect(toBuy('lungo', l, { 'Vanguard FTSE All-World X': 40 }).over).toBe(true); expect(toBuy('lungo', l, { 'Vanguard FTSE All-World X': 70 }).over).toBe(false); expect(toBuy('breve', l, {}).owned).toBeNull(); expect(toBuy('lungo', [row('Ibm', 100)], {}).owned).toBeNull();
+  });
+});
 describe('bussola', () => {
   it('la fascia segue le oscillazioni, si allarga col tempo e non usa il futuro', () => {
     const c = noise(520, 0.03); expect(shake(c)!).toBeGreaterThan(0.025); expect(shake(c)!).toBeLessThan(0.035); const q = band(c, 13, false)!, y = band(c, 52, false)!; expect(y.high).toBeGreaterThan(q.high); expect(y.low).toBeLessThan(q.low); expect((1 + q.low) * (1 + q.high)).toBeCloseTo(1); expect(band(noise(520, 0.01), 13, false)!.high).toBeLessThan(q.high);

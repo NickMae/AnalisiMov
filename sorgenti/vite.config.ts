@@ -5,7 +5,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? '0.25.0'),
+    __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? '0.26.0'),
     __SCHEMA__: Number(process.env.SCHEMA ?? 5),
   },
   build: { outDir: process.env.OUT ?? 'dist', emptyOutDir: true, modulePreload: false, assetsInlineLimit: 0 },

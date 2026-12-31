@@ -7,8 +7,9 @@ import { FRESH } from '../core/basis';
 import { day, euro, today } from '../core/money';
 import { saveSetting } from '../core/store';
 import { CanI } from './Cover';
+import { Buy } from './Buy';
 import { Compass, Outlook } from './Compass';
-import { Amt, BasisLine, pct, Seg, Sheet, type View } from './kit';
+import { BasisLine, pct, Seg, Sheet, type View } from './kit';
 import { radarOf, ReadNow, type Mkt } from './Market';
 import { adviceInput } from './Tips';
 
@@ -17,9 +18,10 @@ export function Ideas({ db, data, refresh, m, go }: View & { m: Mkt; go: (t: str
   const span = (data.settings.get('orizzonte') as Span | undefined) ?? 'lungo'; const hide = (data.settings.get('ideenascoste') as string[] | undefined) ?? []; const [ask, setAsk] = useState<Idea | null>(null); const x = adviceInput(data); const on = !!data.settings.get('chiave');
   const rd = radarOf(data, m); const r = x && reserve(x); const { rows, total } = data.holdings; const w = { rows, total, cash: r?.known ? Math.max(0, r.liquid) : 0, mine: rd.mine, free: rd.free, facts: m.facts, span }; const f = funds(w), s = stocks(w); const seen = (l: Idea[]) => l.filter((i) => !hide.includes(i.id)); const F = board(seen(f.list)), O = board(seen(s.list), false); const { top, rest } = F; const one = [...O.top, ...O.rest]; const last = rd.free.concat(rd.mine).map((c) => c.s.lastDate).sort().at(-1); const old = !!last && diffDays(last, today()) > FRESH.prezzi; const single = sum(rows.filter((k) => k.stock).map((k) => k.w));
   const Tile = ({ i, same }: { i: Idea; same?: string[] }) => <IdeaCard i={i} same={same} last={last} ask={x ? () => setAsk(i) : undefined} drop={async () => { await saveSetting(db, 'ideenascoste', [...hide, i.id]); await refresh(); }} />;
-  return <><p className="lead">Cose che non hai, ordinate per quanto servirebbero al tuo portafoglio.</p>
+  return <><p className="lead">Una risposta sola, in base a quando ti servono i soldi.</p>
     <Seg label="Tra quanto ti servono i soldi" value={span} onChange={async (v) => { await saveSetting(db, 'orizzonte', v); await refresh(); }} options={SPANS} />
-    {r?.known && r.liquid < r.cushion && <section className="card warn" data-riserva><h2>Prima la riserva</h2><p>Mancano <Amt c={Math.round(r.cushion - r.liquid)} /> ai mesi di spese che vuoi tenere da parte. Finché non ci sono, queste idee possono aspettare.</p></section>}
+    <Buy db={db} data={data} refresh={refresh} span={span} />
+    <details className="group" id="altre-idee"><summary>Altre idee, bussola e dati</summary><div className="stack"><p className="lead">Cose che non hai, ordinate per quanto servirebbero al tuo portafoglio.</p>
     {on && <section className="card" id="lettura"><h2>Dati dalla rete</h2><p>Aziende valutabili: <strong>{s.ready} su {CATALOG.filter((a) => a.news).length}</strong>.{s.ready < 60 ? ' Prima leggo tutti i prezzi, poi i bilanci di chi supera il primo esame.' : ''}</p>{s.passed.length + s.failed > 0 && <details data-esame><summary>Primo esame, solo prezzo: {s.passed.length} su {s.passed.length + s.failed}</summary><p>Passa chi sta sopra la media di 40 settimane, ha l’ultimo anno positivo e non è già salito troppo. Dalla più calma alla più agitata: {s.passed.join(', ') || 'nessuna'}.</p><p className="note">Non è un invito a comprare: manca ancora il bilancio.</p></details>}<ReadNow m={m} /></section>}
     {on && <Compass db={db} data={data} refresh={refresh} cards={rd.mine.concat(rd.free)} />}
     {!rows.length && <p className="msg">Senza i tuoi titoli non so cosa ti manca: importali da Fineco per idee più precise.</p>}
@@ -29,6 +31,7 @@ export function Ideas({ db, data, refresh, m, go }: View & { m: Mkt; go: (t: str
       : old ? <p className="msg bad" data-sospese>Sospese: l'ultimo prezzo è del {day(last!)}. Torneranno con prezzi più recenti.</p> : <>{O.top.length > 1 && <Order on={O.ranked} />}{one.slice(0, 3).map((i) => <Tile key={i.id} i={i} />)}{!one.length && s.ready > 0 && <p className="msg">Nessuna azienda supera il voto minimo di 60. Va bene così: non serve comprare per forza.</p>}{one.length > 3 && <details className="card"><summary>{one.length === 4 ? 'Un’altra azienda' : `Altre ${one.length - 3} aziende`}</summary>{one.slice(3).map((i) => <Tile key={i.id} i={i} />)}</details>}<Outs l={s.out} /></>}
     {hide.length > 0 && <button className="plain" onClick={async () => { await saveSetting(db, 'ideenascoste', []); await refresh(); }}>Mostra di nuovo le {hide.length} nascoste</button>}
     <section className="card"><details><summary>Come nasce il voto</summary><p><strong>Fondi.</strong> Cosa ti manca 35%, effetto sulle oscillazioni 25%, durata 20%, costo 10%, solidità 10%. L'elenco è di 10 fondi ampi, grandi ed economici. In cima ne metto uno per tipo, solo con almeno 60.</p><p><strong>Aziende.</strong> Bilancio 30%, prezzo rispetto agli utili 25%, crescita 20%, andamento 15%, oscillazioni 10%. Guardo solo le aziende dell'elenco pubblico dell'app, non tutta la Borsa.</p><p><strong>Se manca un dato</strong> quella voce resta non misurabile e il voto usa solo le altre. Sotto il 60% di dati non do un voto.</p><p>Il voto dice quanto un'idea rispetta questi criteri, non quanto renderà. Le oscillazioni passate possono cambiare, e i calcoli non correggono il cambio tra euro e dollaro.</p><p className="note">La regola è uguale per tutti e non sono un consulente abilitato. Costi e dimensioni dei fondi sono di {PICKED}: ricontrollali nella scheda su Fineco.</p></details></section>
+    </div></details>
     {ask && x && <Sheet title={ask.name} close={() => setAsk(null)}><CanI db={db} data={data} refresh={refresh} x={x} seed={{ name: ask.name, cls: ask.cls, kind: ask.pick ? 'monthly' : 'once', years: YEARS[span] }} /></Sheet>}</>;
 }
 const Outs = ({ l }: { l: Out[] }) => l.length ? <details className="card"><summary>Scartati: {l.length}, e perché</summary>{l.map((o) => <div className="row" key={o.name}><span>{o.name}<small>{o.why}</small></span></div>)}</details> : null;
