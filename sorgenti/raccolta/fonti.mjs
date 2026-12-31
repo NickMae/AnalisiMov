@@ -45,7 +45,17 @@ const PAGES = {
 		u: "https://www.sanofi.com" + m[2],
 		d: m[3],
 		body: ""
-	})))
+	}))),
+	prn: (h) => once(parts(h, /href="(\/news-releases\/[a-z0-9-]+-\d{9}\.html)"/g).flatMap(({ u, x }) => {
+		const m = /<small[^>]*>([^<]*\d{4}[^<]*)<\/small>\s*([^<]{8,})</.exec(x);
+		const d = m && day(m[1]);
+		return m && d ? [{
+			t: plain(m[2]),
+			u: "https://www.prnewswire.com" + u,
+			d,
+			body: ""
+		}] : [];
+	}))
 };
 // src/core/catalog.ts
 const eu = (s) => ({
@@ -251,6 +261,13 @@ const isLong = (o) => {
 	const l = o;
 	return !!l && /^\d{4}-\d{2}-\d{2}$/.test(l.d) && l.cape > 3 && l.cape < 100 && l.dy > 0 && l.dy < .2 && l.rank >= 0 && l.rank <= 1;
 };
+const isCandle = (x) => Array.isArray(x) && x.length === 5 && /^\d{4}-\d{2}-\d{2}$/.test(x[0]) && x.slice(1).every((v) => typeof v === "number" && v > 0) && x[3] >= Math.max(x[1], x[2]) * .999 && x[4] <= Math.min(x[1], x[2]) * 1.001;
+// src/core/paper.ts
+/** Solo candele plausibili e in ordine: il file pubblico non e' sotto il controllo del telefono. */
+const parseBtc = (o) => {
+	const l = (Array.isArray(o) ? o : []).filter(isCandle).filter((x) => x[1] > 100 && x[1] < 1e8).slice(-500);
+	return l.every((x, i) => !i || x[0] > l[i - 1][0] && x[1] / l[i - 1][1] < 2 && x[1] / l[i - 1][1] > .4) ? l : [];
+};
 // src/core/feed.ts
 /** Nomi cercati nei titoli. Prudenti: "Visa" da sola indicherebbe anche i visti d'ingresso. */
 const WORDS = {
@@ -362,7 +379,25 @@ const au = (id, name, url) => ({
 	kind: "autorita",
 	url
 });
+const pr = ["news-releases-list.rss", ...[
+	"automotive-transportation",
+	"business-technology",
+	"consumer-products-retail",
+	"consumer-technology",
+	"energy",
+	"financial-services",
+	"general-business",
+	"health",
+	"heavy-industry-manufacturing",
+	"policy-public-interest",
+	"telecommunications"
+].map((k) => `${k}-latest-news/${k}-latest-news-list.rss`)];
 const LIST = [
+	{
+		...co("ABT", "Abbott", "https://www.prnewswire.com/news/abbott/"),
+		name: "Abbott, comunicati ufficiali su PR Newswire",
+		page: "prn"
+	},
 	{
 		...co("SNY", "Sanofi", "https://www.sanofi.com/en/media-room/press-releases"),
 		page: "sanofi"
@@ -370,6 +405,11 @@ const LIST = [
 	{
 		...co("QBTS", "D-Wave", "https://www.dwavequantum.com/company/newsroom/"),
 		page: "dwave"
+	},
+	{
+		...co("LLY", "Eli Lilly", "https://www.prnewswire.com/news/eli-lilly-and-company/"),
+		name: "Eli Lilly, comunicati ufficiali su PR Newswire",
+		page: "prn"
 	},
 	co("IONQ", "IonQ", "https://investors.ionq.com/rss/pressrelease.aspx"),
 	co("IBM", "IBM", "https://newsroom.ibm.com/announcements?pagetemplate=rss"),
@@ -391,7 +431,6 @@ const LIST = [
 	au("sec", "SEC, comunicati", "https://www.sec.gov/news/pressreleases.rss"),
 	au("difesa", "Dipartimento della Difesa USA, contratti", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10")
 ];
-const BANNED = /^https:\/\/([a-z0-9-]+\.)*prnewswire\.com\//i;
 LIST.sort((a, b) => a.name.localeCompare(b.name));
 const DENIED = [
 	[
@@ -482,6 +521,31 @@ async function main() {
 			n: l.length
 		});
 	}
+	let n = 0, code = 0;
+	for (const p of pr) {
+		const r = await get("https://www.prnewswire.com/rss/" + p);
+		code = r.code === 200 ? 200 : code || r.code;
+		for (const x of read(r.text)) {
+			n++;
+			const a = mentions(x.t);
+			if (a.length) items.push({
+				t: x.t.slice(0, 240),
+				u: x.u,
+				s: "prn",
+				d: x.d,
+				a
+			});
+		}
+		await new Promise((z) => setTimeout(z, 700));
+	}
+	sources.push({
+		id: "prn",
+		name: "PR Newswire, comunicati delle società",
+		kind: "comunicati",
+		state: state(code, n),
+		code,
+		n
+	});
 	const fx = await get("https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=2012-01-01&format=csvdata");
 	const rows = fx.text.split(/\r?\n/);
 	const h = (rows[0] ?? "").split(",");
@@ -507,18 +571,39 @@ async function main() {
 		code: sh.code,
 		n: long ? 1 : 0
 	});
+	const bs = await get("https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=450");
+	let fresh = [];
+	try {
+		fresh = JSON.parse(bs.text).data.ohlc.map((x) => [
+			(/* @__PURE__ */ new Date(Number(x.timestamp) * 1e3)).toISOString().slice(0, 10),
+			Number(x.close),
+			Number(x.open),
+			Number(x.high),
+			Number(x.low)
+		]).filter(([d]) => d < now.toISOString().slice(0, 10)).sort((a, b) => a[0].localeCompare(b[0]));
+	} catch {}
+	const btc = parseBtc([...new Map([...old?.btc ?? [], ...fresh].map((x) => [x[0], x])).values()].sort((a, b) => a[0].localeCompare(b[0])).slice(-400));
+	sources.push({
+		id: "bitstamp",
+		name: "Bitstamp, prezzo di Bitcoin",
+		kind: "comunicati",
+		state: state(bs.code, fresh.length),
+		code: bs.code,
+		n: fresh.length
+	});
 	if (!sources.some((s) => s.state === "ok")) throw new Error("Nessuna fonte leggibile: tengo il file precedente");
 	const ids = new Set(sources.map((s) => s.id));
 	const min = (/* @__PURE__ */ new Date(now.getTime() - KEEP * 864e5)).toISOString().slice(0, 10), max = now.toISOString().slice(0, 10);
 	const all = /* @__PURE__ */ new Map();
-	for (const x of [...items, ...old?.items ?? []]) if (!all.has(x.u) && x.d >= min && x.d <= max && ids.has(x.s) && /^https:\/\//.test(x.u) && !BANNED.test(x.u)) all.set(x.u, x);
+	for (const x of [...items, ...old?.items ?? []]) if (!all.has(x.u) && x.d >= min && x.d <= max && ids.has(x.s) && /^https:\/\//.test(x.u)) all.set(x.u, x);
 	const f = {
 		v: 1,
 		at: now.toISOString(),
 		sources,
 		items: [...all.values()].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 2500),
 		usd: usd.length ? usd : old?.usd ?? [],
-		...long ? { long } : {}
+		...long ? { long } : {},
+		...btc.length ? { btc } : old?.btc ? { btc: old.btc } : {}
 	};
 	writeFileSync(out, JSON.stringify(f));
 	console.log(`${f.items.length} notizie, ${f.usd.length} cambi`);

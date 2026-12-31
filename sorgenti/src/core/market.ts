@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import { isCandle, type Candle } from './candles';
 import { signal } from './quant';
 import { CATALOG, type Asset } from './catalog';
 import { parseFeed, type Feed } from './feed';
@@ -6,7 +7,7 @@ import { parseFeed, type Feed } from './feed';
 /** Unico punto dell'app che scarica informazioni pubbliche. Puo' chiedere solo voci dell'elenco pubblico: nessun parametro proviene dai dati dell'utente, tranne la sua chiave. */
 export const HOST = 'https://www.alphavantage.co';
 export const DAILY = 25;
-export interface Series { id: string; sym: string; same: boolean; cur: 'EUR' | 'USD'; at: string; d: string[]; c: number[]; last: number; lastDate: string }
+export interface Series { id: string; sym: string; same: boolean; cur: 'EUR' | 'USD'; at: string; d: string[]; c: number[]; last: number; lastDate: string; /** Ultime 60 candele settimanali, solo per le aziende. */ k?: Candle[] }
 export interface Article { t: string; u: string; s: string; d: string; score: number; tag: string | null }
 export interface News { id: string; at: string; list: Article[] }
 export interface Log { day: string; n: number }
@@ -43,10 +44,10 @@ export function check(j: Json): Json {
   throw new MarketError(/\bdemo\b/i.test(t) ? 'chiave' : /spreading out|sparingly|burst|per second|per minute|call frequency/i.test(t) && !/rate limit is \d+ requests per day/i.test(t) ? 'raffica' : /per day|daily/i.test(t) ? 'limite' : /invalid inputs?|no articles/i.test(t) ? 'simbolo' : /(invalid|missing).{0,30}(api ?key)|(api ?key).{0,30}(invalid|missing)/i.test(t) ? 'chiave' : /premium/i.test(t) ? 'premium' : 'formato', said(t));
 }
 const YEARS = 10;
-export function parseWeekly(j: Json): { d: string[]; c: number[]; last: number; lastDate: string } {
+export function parseWeekly(j: Json): { d: string[]; c: number[]; last: number; lastDate: string; k: Candle[] } {
   const k = Object.keys(j).find((x) => /weekly/i.test(x) && /time series/i.test(x)); const s = k && (j[k] as Record<string, Record<string, string>>); if (!s) throw new MarketError('formato');
-  const rows = Object.entries(s).map(([d, v]) => ({ d, a: Number(v['5. adjusted close'] ?? v['4. close']), r: Number(v['4. close']) })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d) && x.a > 0 && x.r > 0).sort((a, b) => a.d.localeCompare(b.d)).slice(-52 * YEARS); if (!rows.length) throw new MarketError('simbolo');
-  return { d: rows.map((x) => x.d), c: rows.map((x) => x.a), last: rows.at(-1)!.r, lastDate: rows.at(-1)!.d };
+  const rows = Object.entries(s).map(([d, v]) => ({ d, a: Number(v['5. adjusted close'] ?? v['4. close']), r: Number(v['4. close']), o: Number(v['1. open']), h: Number(v['2. high']), l: Number(v['3. low']) })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d) && x.a > 0 && x.r > 0).sort((a, b) => a.d.localeCompare(b.d)).slice(-52 * YEARS); if (!rows.length) throw new MarketError('simbolo');
+  return { d: rows.map((x) => x.d), c: rows.map((x) => x.a), last: rows.at(-1)!.r, lastDate: rows.at(-1)!.d, k: rows.slice(-60).map((x): Candle => { const f = x.a / x.r; const g = (v: number) => Number((v * f).toPrecision(7)); return [x.d, g(x.r), g(x.o), g(x.h), g(x.l)]; }).filter(isCandle) };
 }
 /** Eventi societari riconosciuti dal titolo inglese dell'articolo: un indizio, da verificare. */
 export const tagOf = (t: string): string | null => /class action|lawsuit|sued|securities fraud|investigation|shareholder alert/i.test(t) ? 'causa legale' : /offering|dilut|convertible notes/i.test(t) ? 'nuove azioni o debito' : /acqui(re|sition)|merger|takeover|to buy /i.test(t) ? 'acquisizione' : /earnings|results|revenue|guidance|quarter/i.test(t) ? 'risultati e previsioni' : /fda|approv(al|es|ed)|recall/i.test(t) ? 'autorità sanitarie' : /contract|order|agreement|sells|sale of/i.test(t) ? 'contratto o vendita' : /ceo|cfo|resign|steps down/i.test(t) ? 'vertici' : /upgrade|downgrade|price target/i.test(t) ? 'giudizio analisti' : null;
@@ -70,12 +71,13 @@ const day = () => new Date().toISOString().slice(0, 10); const age = (iso?: stri
 /** Cosa manca, dal piu' vecchio. L'ordine dipende solo dall'elenco pubblico e dall'eta' dei dati. */
 export async function todo(m: MarketDB): Promise<{ kind: 'fx' | 'price' | 'news' | 'facts'; a?: Asset }[]> {
   const s = new Map((await m.series.toArray()).map((x) => [x.id, x])), n = new Map((await m.news.toArray()).map((x) => [x.id, x])); const fx = s.get('EURUSD');
-  const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= AGE.price).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= AGE.news).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
+  /** Le aziende lette prima della 0.30 non hanno le candele: si rileggono subito dopo quelle mai lette. */
+  const bare = (a: Asset) => !!a.news && !s.get(a.id)?.k; const p = CATALOG.filter((a) => age(s.get(a.id)?.at) >= AGE.price || bare(a)).sort((a, b) => (s.get(a.id)?.at ?? '').localeCompare(s.get(b.id)?.at ?? '')).map((a) => ({ kind: 'price' as const, a })); const w = CATALOG.filter((a) => a.news && s.has(a.id) && age(n.get(a.id)?.at) >= AGE.news).sort((a, b) => (n.get(a.id)?.at ?? '').localeCompare(n.get(b.id)?.at ?? '')).map((a) => ({ kind: 'news' as const, a }));
   // Prezzi e bilanci insieme: un'azienda si puo' valutare solo con tutti e due. I bilanci cambiano ogni tre mesi: bastano ogni due.
   const b = new Map((await m.facts.toArray()).map((x) => [x.id, x])); const f = CATALOG.filter((a) => a.news && s.has(a.id) && age(b.get(a.id)?.at) >= AGE.facts).sort((x, y) => (b.get(x.id)?.at ?? '').localeCompare(b.get(y.id)?.at ?? '')).map((a) => ({ kind: 'facts' as const, a }));
   // Primo esame con il solo prezzo: prima quelli mai letti. Poi i bilanci di chi sale, e per ultimi quelli di chi scende, che verrebbe scartato comunque.
   const call = new Map([...s.values()].map((x) => [x.id, signal(x.c)?.call])); const falls = f.filter((x) => call.get(x.a.id) === 'vendi'); const good = f.filter((x) => call.get(x.a.id) === 'compra'); const mid = f.filter((x) => !falls.includes(x) && !good.includes(x)); f.splice(0, f.length, ...good, ...mid);
-  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = p.splice(0, p.filter((x) => !s.has(x.a.id)).length); while (p.length || w.length || f.length) mix.push(...p.splice(0, 2), ...f.splice(0, 2), ...w.splice(0, 1)); mix.push(...falls); return [...(age(fx?.at) >= AGE.fx ? [{ kind: 'fx' as const }] : []), ...mix];
+  const mix: { kind: 'price' | 'news' | 'facts'; a: Asset }[] = [...p.filter((x) => !s.has(x.a.id)), ...p.filter((x) => s.has(x.a.id) && bare(x.a))]; p.splice(0, p.length, ...p.filter((x) => s.has(x.a.id) && !bare(x.a))); while (p.length || w.length || f.length) mix.push(...p.splice(0, 2), ...f.splice(0, 2), ...w.splice(0, 1)); mix.push(...falls); return [...(age(fx?.at) >= AGE.fx ? [{ kind: 'fx' as const }] : []), ...mix];
 }
 /** File unico delle notizie, sullo stesso indirizzo dell'app: la richiesta non contiene nulla e non passa da altri siti. */
 export async function news(m: MarketDB, force = false): Promise<Feed | null> {

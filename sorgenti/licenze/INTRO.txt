@@ -1,5 +1,0 @@
-AnalisiMov: licenze dei componenti di terze parti
-
-L'app contiene software libero scritto da altri. Qui sotto ci sono gli autori e i testi di licenza richiesti.
-
-ocr/ita.traineddata: dati di lingua italiana di Tesseract, Apache License 2.0 (testo riportato sotto).

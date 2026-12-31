@@ -8,6 +8,7 @@ import { day, euro, today } from '../core/money';
 import { saveSetting } from '../core/store';
 import { CanI } from './Cover';
 import { Buy } from './Buy';
+import { Paper } from './Paper';
 import { Shields } from './Shield';
 import { Compass, Logic, Outlook } from './Compass';
 import { BasisLine, pct, Seg, Sheet, type View } from './kit';
@@ -23,6 +24,7 @@ export function Ideas({ db, data, refresh, m, go }: View & { m: Mkt; go: (t: str
     <Seg label="Tra quanto ti servono i soldi" value={span} onChange={async (v) => { await saveSetting(db, 'orizzonte', v); await refresh(); }} options={SPANS} />
     <Buy db={db} data={data} refresh={refresh} span={span} />
     <Shields data={data} m={m} />
+    <details className="group" id="gara-gruppo"><summary>Simulatore a candele, soldi finti</summary><Paper db={db} data={data} refresh={refresh} m={m} /></details>
     <details className="group" id="altre-idee"><summary>Altre idee, bussola e dati</summary><div className="stack"><p className="lead">Cose che non hai, ordinate per quanto servirebbero al tuo portafoglio.</p>
     {on && <section className="card" id="lettura"><h2>Dati dalla rete</h2><p>Aziende valutabili: <strong>{s.ready} su {CATALOG.filter((a) => a.news).length}</strong>.{s.ready < 60 ? ' Prima leggo tutti i prezzi, poi i bilanci di chi supera il primo esame.' : ''}</p>{s.passed.length + s.failed > 0 && <details data-esame><summary>Primo esame, solo prezzo: {s.passed.length} su {s.passed.length + s.failed}</summary><p>Passa chi sta sopra la media di 40 settimane, ha l’ultimo anno positivo e non è già salito troppo. Dalla più calma alla più agitata: {s.passed.join(', ') || 'nessuna'}.</p><p className="note">Non è un invito a comprare: manca ancora il bilancio.</p></details>}<ReadNow m={m} /></section>}
     {m.feed?.long && <Logic l={m.feed.long} />}
