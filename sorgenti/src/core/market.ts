@@ -67,7 +67,8 @@ export const perDay = () => { const n = CATALOG.filter((a) => a.news).length; co
 export interface Progress { left: number; stop: Fail | null; done: number; /** Nomi letti in questa apertura. */ names: string[] }
 /** Quanto aspettare dopo che il servizio dice basta. */
 const REST = 4 * 3600000;
-const day = () => new Date().toISOString().slice(0, 10); const age = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
+/** Giorno del telefono: le letture di oggi non superano mai DAILY, qualunque cosa risponda il servizio. */
+export const day = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }; const age = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
 /** Cosa manca, dal piu' vecchio. L'ordine dipende solo dall'elenco pubblico e dall'eta' dei dati. */
 export async function todo(m: MarketDB): Promise<{ kind: 'fx' | 'price' | 'news' | 'facts'; a?: Asset }[]> {
   const s = new Map((await m.series.toArray()).map((x) => [x.id, x])), n = new Map((await m.news.toArray()).map((x) => [x.id, x])); const fx = s.get('EURUSD');
@@ -89,27 +90,27 @@ let running = false;
 export async function update(m: MarketDB, key: string, tell: (p: Progress) => void, by: 'solo' | 'tocco' = 'solo', pause = 2000): Promise<Progress> {
   const p: Progress = { left: 0, stop: null, done: 0, names: [] }; if (running) return p; running = true; const wait = (ms: number) => new Promise((r) => setTimeout(r, pause ? ms : 0)); let said = '';
   try {
-    // La giornata del servizio non finisce a mezzanotte italiana: dopo un rifiuto si riprova ogni quattro ore, non il giorno dopo.
-    const block = (await m.state.get('blocco'))?.value as string | undefined; let shut = !!block && Date.parse(block) > Date.now() && Date.parse(block) - Date.now() <= REST; let used = (await m.log.get(day()))?.n ?? 0; if (!shut && used >= DAILY) { used = 0; await m.log.put({ day: day(), n: 0 }); }
-    const list = await todo(m); p.left = list.length; if (shut && by === 'solo') { p.stop = 'limite'; return p; } let room = shut ? 1 : DAILY - used; let odd = 0; let sent = 0; const premium = new Set<string>(); const later = new Map(Object.entries(((await m.state.get('rimandate'))?.value as Record<string, string> | undefined) ?? {}).filter(([, at]) => age(at) < 3));
+    // Due freni distinti. Il conto del giorno non si azzera mai prima di domani. Se il servizio rifiuta prima, perche' la sua giornata non finisce a mezzanotte italiana, si aspetta quattro ore senza toccare il conto.
+    const block = (await m.state.get('blocco'))?.value as string | undefined; const shut = !!block && Date.parse(block) > Date.now() && Date.parse(block) - Date.now() <= REST; const start = day(); let used = (await m.log.get(start))?.n ?? 0;
+    const list = await todo(m); p.left = list.length; if (shut && by === 'solo') { p.stop = 'limite'; return p; } let room = Math.max(0, DAILY - used); const count = async (n: number) => { room -= n; used += n; await m.log.put({ day: start, n: used }); }; let odd = 0; let sent = 0; const premium = new Set<string>(); const later = new Map(Object.entries(((await m.state.get('rimandate'))?.value as Record<string, string> | undefined) ?? {}).filter(([, at]) => age(at) < 3));
     for (const job of list) {
       const id = job.kind + ':' + (job.a?.id ?? ''); if (premium.has(job.kind) || later.has(id)) { p.left--; continue; } if (room <= 0) { p.stop = 'limite'; break; } const bad = new Set((await m.skip.toArray()).filter((x) => age(x.at) < 30).map((x) => x.sym)); const at = new Date().toISOString(); let ok = false;
       const syms = job.kind === 'price' ? job.a!.syms.filter((s) => !bad.has(s.s)) : [null]; if (!syms.length) { p.left--; continue; }
       for (const s of syms) {
         let fail: Fail | null = null;
         for (let go = 0; go < 3; go++) {
-          if (room <= 0) { fail = 'limite'; break; } if (sent) await wait(go ? 8000 * go : pause); sent++; fail = null;
+          if (room <= 0) { fail = 'limite'; break; } if (sent) await wait(go ? 8000 * go : pause); sent++; fail = null; await count(1);
           try { if (job.kind === 'fx') { const w = parseWeekly(await ask('FX_WEEKLY', 'EURUSD', key)); await m.series.put({ id: 'EURUSD', sym: 'EURUSD', same: true, cur: 'USD', at, ...w }); } else if (job.kind === 'facts') { await m.facts.put(parseFacts(await ask('OVERVIEW', job.a!.news!, key), job.a!.id, at)); } else if (job.kind === 'news') { await m.news.put({ id: job.a!.id, at, list: parseNews(await ask('NEWS_SENTIMENT', job.a!.news!, key), job.a!.news!) }); } else { const w = parseWeekly(await ask('TIME_SERIES_WEEKLY_ADJUSTED', s!.s, key)); await m.series.put({ id: job.a!.id, sym: s!.s, same: s!.same, cur: s!.cur, at, ...w }); } }
           catch (e) { fail = e instanceof MarketError ? e.kind : 'formato'; if (e instanceof MarketError && e.said) said = e.said; }
-          if (fail !== 'rete' && fail !== 'raffica') { room--; await m.log.put({ day: day(), n: (used += 1) }); } if (fail !== 'rete' && fail !== 'raffica') break;
+          if (fail === 'rete') await count(-1); else if (fail !== 'raffica') break;
         }
-        if (!fail) { ok = true; if (block) await m.state.delete('blocco'); if (shut) { shut = false; room = DAILY - 1; used = 1; await m.log.put({ day: day(), n: 1 }); } break; }
+        if (!fail) { ok = true; if (block) await m.state.delete('blocco'); break; }
         if (fail === 'simbolo' && s) { await m.skip.put({ sym: s.s, at }); continue; } if (fail === 'simbolo' && job.kind === 'facts') { await m.facts.put({ id: job.a!.id, at, margin: null, roe: null, growth: null, pe: null, fpe: null, quarter: null }); break; } if (fail === 'simbolo' && job.kind === 'news') { await m.news.put({ id: job.a!.id, at, list: [] }); break; }
         if (fail === 'premium') { premium.add(job.kind); break; } if (fail === 'formato' || fail === 'simbolo') { later.set(id, at); if (++odd >= 3) p.stop = 'formato'; break; } p.stop = fail; break;
       }
       if (p.stop) break; if (ok) { p.done++; const n = job.a?.name ?? 'Cambio euro-dollaro'; if (!p.names.includes(n)) p.names.push(n); } p.left--; tell({ ...p, names: [...p.names] });
     }
-    if (p.stop === 'limite') { await m.log.put({ day: day(), n: DAILY }); await m.state.put({ key: 'blocco', value: new Date(Date.now() + REST).toISOString() }); }
+    if (p.stop === 'limite' && used < DAILY) { await m.state.put({ key: 'blocco', value: new Date(Date.now() + REST).toISOString() }); }
     await m.state.put({ key: 'rimandate', value: Object.fromEntries(later) }); const last = (await m.state.get('ultimo'))?.value as { names?: string[]; ok?: string } | undefined; await m.state.put({ key: 'ultimo', value: { at: new Date().toISOString(), stop: p.stop, left: p.left, said: p.stop ? said : '', names: p.names.length ? p.names : (last?.names ?? []), ok: p.names.length ? new Date().toISOString() : last?.ok } }); tell({ ...p }); return p;
   } finally { running = false; }
 }
